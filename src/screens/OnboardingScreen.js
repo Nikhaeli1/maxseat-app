@@ -12,17 +12,24 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  View, Text, TouchableOpacity, StyleSheet,
+  View, Text, TouchableOpacity, StyleSheet, Image,
   Animated, Dimensions, StatusBar, Easing,
 } from 'react-native';
 import { useAuth } from '../context/AuthContext';
-import { COLORS, RADIUS, SHADOW, FONTS, IS_DARK, themed } from '../theme';
+import Svg, { Path, Defs, LinearGradient as SvgGradient, Stop } from 'react-native-svg';
+import { initialWindowMetrics } from 'react-native-safe-area-context';
+import { COLORS, RADIUS, SHADOW, FONTS, IS_DARK, GRADIENT, SOFT, themed } from '../theme';
 import BusSeats from '../components/BusSeats';
 import Icon from '../components/Icon';
 import Logo from '../components/Logo';
-import { GradientFill } from '../components/Gradient';
+import { SoftSlider, RingGauge, seatStatus } from '../components/Soft';
 
-const W = Dimensions.get('window').width;
+const { width: W, height: H } = Dimensions.get('window');
+// Space taken by the phone's own bottom bar (home / back buttons or the gesture line).
+// Everything at the bottom sits above it, so tapping Next never hits the phone's Home.
+const SYS_BOTTOM = Math.max(initialWindowMetrics?.insets?.bottom || 0, 24);
+// Height of the green wave at the bottom that holds the title and buttons
+const WAVE_H = Math.max(330, Math.round(H * 0.46)) + SYS_BOTTOM;
 const LIME = '#C6F24E';
 const INK_ON_LIME = '#14211B';
 const ease = Easing.out(Easing.cubic);
@@ -54,13 +61,13 @@ function useLoop(duration = 1600) {
 }
 
 // Card that springs in with a small scale. Never starts invisible.
-function Stage({ children, style }) {
+function Stage({ children, style, bare = false }) {
   const s = useRef(new Animated.Value(0.94)).current;
   useEffect(() => {
     Animated.spring(s, { toValue: 1, tension: 70, friction: 9, useNativeDriver: false }).start();
   }, [s]);
   return (
-    <Animated.View style={[ui.stage, style, { transform: [{ scale: s }] }]}>
+    <Animated.View style={[bare ? ui.stageBare : ui.stage, style, { transform: [{ scale: s }] }]}>
       {children}
     </Animated.View>
   );
@@ -93,141 +100,102 @@ function Feature({ icon, label }) {
 
 function P_Welcome() {
   return (
-    <Stage style={{ alignItems: 'center', paddingVertical: 26 }}>
-      <Logo size="full" />
-      <Text style={ui.route}>Bugo – Igpit</Text>
-      <View style={ui.featureRow}>
-        <Feature icon="people-outline" label="Live seats" />
-        <Feature icon="map-outline" label="Live map" />
-        <Feature icon="megaphone-outline" label="Report" />
-      </View>
+    <Stage bare style={{ alignItems: 'center' }}>
+      <Logo size="full" style={{ width: 220, height: 86 }} />
+      <Text style={ui.tagline}>Real-time PUV seat monitoring</Text>
     </Stage>
   );
 }
 
+// Cards slide in one by one and their bars fill up
 function P_FindPuv() {
-  const grow = useRef(new Animated.Value(0)).current;
-  useEffect(() => {
-    Animated.timing(grow, { toValue: 1, duration: 900, easing: ease, useNativeDriver: false }).start();
-  }, [grow]);
   const rows = [
-    { plate: 'ABC 1234', route: 'Bugo – Igpit', load: 8,  kind: 'free', label: 'Seats free' },
-    { plate: 'DEF 5678', route: 'Bugo – Igpit', load: 17, kind: 'near', label: 'Nearly full' },
-    { plate: 'GHI 9012', route: 'Cogon – Gusa', load: 24, kind: 'over', label: 'Overloaded' },
+    { plate: 'ABC 1234', away: '3 min away', load: 8 },
+    { plate: 'DEF 5678', away: '6 min away', load: 17 },
+    { plate: 'GHI 9012', away: '9 min away', load: 24 },
   ];
+  const ins = useRef(rows.map(() => new Animated.Value(0))).current;
+  useEffect(() => {
+    Animated.stagger(180, ins.map((v) => Animated.spring(v, { toValue: 1, tension: 60, friction: 9, useNativeDriver: false }))).start();
+  }, [ins]);
+
   return (
-    <Stage>
-      {rows.map((r) => {
-        const pct = Math.min(100, Math.round((r.load / 20) * 100));
-        return (
-          <View key={r.plate} style={ui.puvRow}>
-            <View style={ui.rowTop}>
-              <View>
-                <Text style={ui.plate}>{r.plate}</Text>
-                <Text style={ui.muted}>{r.route}</Text>
-              </View>
-              <Chip label={r.label} kind={r.kind} />
-            </View>
-            <View style={ui.barBg}>
-              <Animated.View style={[ui.barFill, {
-                backgroundColor: r.kind === 'free' ? COLORS.primary : LIME,
-                width: grow.interpolate({ inputRange: [0, 1], outputRange: ['0%', `${pct}%`] }),
-              }]} />
-            </View>
-            <Text style={ui.small}>{r.load} / 20 riders</Text>
+    <Stage bare style={{ alignSelf: 'stretch' }}>
+      {rows.map((r, i) => (
+        <Animated.View
+          key={r.plate}
+          style={[ui.miniCard, {
+            opacity: ins[i].interpolate({ inputRange: [0, 1], outputRange: [0.3, 1] }),
+            transform: [{ translateX: ins[i].interpolate({ inputRange: [0, 1], outputRange: [40, 0] }) }],
+          }]}
+        >
+          <View style={ui.miniTop}>
+            <View style={ui.miniIcon}><Icon name="bus" size={15} color={COLORS.accent} /></View>
+            <Text style={ui.miniPlate}>{r.plate} <Text style={ui.miniAway}>· {r.away}</Text></Text>
           </View>
-        );
-      })}
+          <SoftSlider passengers={r.load} capacity={20} compact fillFrom={0} fillDelay={250 + i * 180} style={{ marginTop: 6 }} />
+        </Animated.View>
+      ))}
     </Stage>
   );
 }
 
-function P_LiveCabin() {
-  const riders = useTicker(2, 12);
+// Is it full? A ring that fills up, then turns red when every seat is taken.
+// No seat map: riders sit side by side, so counting seats one by one would mislead.
+function P_FullCheck() {
+  const riders = useTicker(11, 20, 520);
+  const st = seatStatus({ passengers: riders, capacity: 20 });
   return (
-    <Stage style={{ alignItems: 'center', paddingVertical: 18 }}>
-      <Text style={[ui.kicker, { marginBottom: 10 }]}>LIVE CABIN · ABC 1234</Text>
-      <BusSeats passengers={riders} capacity={20} />
+    <Stage bare style={{ alignItems: 'center' }}>
+      <RingGauge passengers={riders} capacity={20} size={180} stroke={16} />
+      <Text style={[ui.fullLabel, { color: st.text }]}>{st.key === 'full' ? 'Full, wait for the next one' : st.label}</Text>
     </Stage>
   );
 }
 
+// Big pin with rings that pulse outward, the minutes left and a Live tag
 function P_LiveMap() {
-  const move = useRef(new Animated.Value(0)).current;
+  const pulse = useRef(new Animated.Value(0)).current;
   useEffect(() => {
     const loop = Animated.loop(Animated.sequence([
-      Animated.timing(move, { toValue: 1, duration: 3200, easing: Easing.inOut(Easing.ease), useNativeDriver: false }),
-      Animated.delay(500),
-      Animated.timing(move, { toValue: 0, duration: 0, useNativeDriver: false }),
+      Animated.timing(pulse, { toValue: 1, duration: 1800, easing: Easing.out(Easing.ease), useNativeDriver: false }),
+      Animated.timing(pulse, { toValue: 0, duration: 0, useNativeDriver: false }),
     ]));
     loop.start();
     return () => loop.stop();
-  }, [move]);
-  const trackW = W - 48 - 32 - 40;
+  }, [pulse]);
+  const blink = useLoop(700);
+  const ring = (size, from, to) => ({
+    width: size, height: size, borderRadius: size / 2,
+    transform: [{ scale: pulse.interpolate({ inputRange: [0, 1], outputRange: [from, to] }) }],
+    opacity: pulse.interpolate({ inputRange: [0, 1], outputRange: [1, 0.35] }),
+  });
+
   return (
-    <Stage>
-      <View style={ui.rowTop}>
-        <Text style={ui.plate}>ABC 1234</Text>
-        <View style={ui.etaPill}><Text style={ui.etaTxt}>3 min</Text></View>
-      </View>
-      <Text style={[ui.muted, { marginBottom: 22 }]}>Coming your way · 350 m</Text>
-      <View style={ui.mapBox}>
-        <View style={ui.routeLine} />
-        <View style={[ui.stop, { left: 8 }]} />
-        <View style={[ui.me, { right: 8 }]} />
-        <Animated.View style={[ui.busPin, {
-          transform: [{ translateX: move.interpolate({ inputRange: [0, 1], outputRange: [0, trackW - 30] }) }],
-        }]}>
-          <Text style={ui.busPinTxt}>8/20</Text>
-        </Animated.View>
-      </View>
-      <View style={[ui.rowTop, { marginTop: 14 }]}>
-        <Text style={ui.small}>Bugo</Text>
-        <Text style={ui.small}>You</Text>
+    <Stage bare style={{ alignItems: 'center' }}>
+      <View style={ui.pinArea}>
+        <Animated.View style={[ui.pinRing, ui.pinRingOuter, ring(260, 0.9, 1.05)]} />
+        <Animated.View style={[ui.pinRing, ui.pinRingInner, ring(190, 0.92, 1.06)]} />
+        <View style={ui.pinDisc}>
+          <Icon name="location" size={58} color={COLORS.accent} />
+        </View>
+        <View style={ui.etaBubble}>
+          <Text style={ui.etaBig}>3 min</Text>
+          <Text style={ui.etaSmall}>ABC 1234 · 350 m</Text>
+        </View>
+        <View style={ui.liveTag}>
+          <Animated.View style={[ui.liveDot, { opacity: blink.interpolate({ inputRange: [0, 1], outputRange: [1, 0.3] }) }]} />
+          <Text style={ui.liveTxt}>Live</Text>
+        </View>
       </View>
     </Stage>
   );
 }
 
 function P_Report() {
-  const pulse = useLoop(900);
   return (
-    <Stage>
-      <Text style={[ui.kicker, { marginBottom: 10 }]}>REPORT A PROBLEM</Text>
-      {['Overloading', 'Reckless driving', 'Rude driver', 'Other'].map((t, i) => (
-        <View key={t} style={[ui.option, i === 0 && ui.optionOn]}>
-          <View style={[ui.radio, i === 0 && ui.radioOn]}>{i === 0 && <View style={ui.radioDot} />}</View>
-          <Text style={ui.optionTxt}>{t}</Text>
-        </View>
-      ))}
-      <Animated.View style={{ transform: [{ scale: pulse.interpolate({ inputRange: [0, 1], outputRange: [1, 1.03] }) }] }}>
-        <View style={ui.cta}><Text style={ui.ctaTxt}>Send report</Text></View>
-      </Animated.View>
-    </Stage>
-  );
-}
-
-function P_Profile() {
-  return (
-    <Stage>
-      <View style={[ui.rowTop, { justifyContent: 'flex-start', gap: 12, marginBottom: 14 }]}>
-        <View style={ui.avatar}><Text style={ui.avatarTxt}>B</Text></View>
-        <View>
-          <Text style={ui.plate}>Bradley</Text>
-          <Text style={ui.muted}>Passenger</Text>
-        </View>
-      </View>
-      {[
-        ['contrast-outline', 'Light or dark mode, your choice'],
-        ['shield-checkmark-outline', 'Switch to Enforcer mode'],
-        ['play-circle-outline', 'Replay this guide'],
-        ['log-out-outline', 'Log out'],
-      ].map(([icon, label]) => (
-        <View key={label} style={ui.menuRow}>
-          <Icon name={icon} size={18} color={COLORS.accent} style={ui.menuIcon} />
-          <Text style={ui.menuTxt}>{label}</Text>
-        </View>
-      ))}
+    <Stage bare style={{ alignItems: 'center' }}>
+      <Image source={require('../../assets/report.png')} style={ui.reportArt} resizeMode="contain" accessible={false} />
     </Stage>
   );
 }
@@ -238,7 +206,7 @@ function E_Welcome() {
   return (
     <Stage style={{ alignItems: 'center', paddingVertical: 26 }}>
       <Logo size="full" />
-      <Text style={ui.route}>Enforcer · Bugo – Igpit</Text>
+      <Text style={ui.route}>Enforcer</Text>
       <View style={ui.featureRow}>
         <Feature icon="shield-checkmark-outline" label="Dispatch" />
         <Feature icon="bus-outline" label="Live cabin" />
@@ -378,16 +346,16 @@ function E_Habits() {
 // ─── SLIDES ───────────────────────────────────────────────────────────────────
 
 const PASSENGER_SLIDES = [
-  { Scene: P_Welcome,   title: 'Maayong adlaw! Welcome to MaxSeat', sub: 'See how full each PUV is before it reaches your stop on the Bugo – Igpit route.' },
-  { Scene: P_FindPuv,   title: 'Find a PUV',             sub: 'A plain outline means seats are free. More lime means it is getting full. Solid lime means overloaded.' },
-  { Scene: P_LiveCabin, title: 'See inside, live',       sub: 'Tap a PUV to see its live cabin. Each person is a rider. Lime people are standing because every seat is taken.' },
+  // {name} is replaced with the rider's first name
+  { Scene: P_Welcome,   title: 'Maayong adlaw{name}!\nWelcome to MaxSeat.', sub: 'See how full each PUV is before it reaches your stop, wherever you ride.' },
+  { Scene: P_FindPuv,   title: 'Find a PUV',             sub: 'Green means seats are free. Orange means it is nearly full. Red means it is full or overloaded.' },
+  { Scene: P_FullCheck, title: 'Is it full?',            sub: 'Tap a PUV to see how many riders are on board, and if it still has room or is already full.' },
   { Scene: P_LiveMap,   title: 'Follow it on the map',   sub: 'Watch your PUV move in real time and see how many minutes until it reaches you.' },
-  { Scene: P_Report,    title: 'Report a problem',       sub: 'Overloaded or reckless? Send a report in a few taps. It goes straight to enforcers.' },
-  { Scene: P_Profile,   title: 'Make it yours',          sub: 'Pick light or dark mode, switch to Enforcer mode, or replay this guide from Profile.' },
+  { Scene: P_Report,    title: 'Report a problem',       sub: 'Overloaded or reckless? Send a report in a few taps.' },
 ];
 
 const ENFORCER_SLIDES = [
-  { Scene: E_Welcome,   title: 'Welcome, enforcer',          sub: 'MaxSeat shows you which PUVs need attention on the Bugo – Igpit route, live.' },
+  { Scene: E_Welcome,   title: 'Welcome, enforcer{name}',    sub: 'MaxSeat shows you which PUVs need attention on your routes, live.' },
   { Scene: E_Dispatch,  title: 'Your dispatch board',        sub: 'Violations are sorted by how serious they are. Solid lime means critical. Tap one to respond.' },
   { Scene: E_LiveCabin, title: 'See inside before you act',  sub: 'The live cabin view shows every seat. Lime people are standing riders over the limit.' },
   { Scene: E_Action,    title: 'Log your action',            sub: 'Choose warning, ticket or hold, add a photo, then submit. The time is saved for you.' },
@@ -431,64 +399,101 @@ export default function OnboardingScreen() {
   };
 
   const finish = () => completeOnboarding(role);
-  const { Scene, title, sub } = slides[idx];
+  const { Scene, sub } = slides[idx];
+  const firstName = (user?.full_name || '').trim().split(/\s+/)[0];
+  const title = slides[idx].title.replace('{name}', firstName ? `, ${firstName}` : '');
   const isLast = idx === slides.length - 1;
 
   return (
     <View style={styles.root}>
-      <GradientFill name="page" glow="light" start={{ x: 0, y: 0 }} end={{ x: 0.4, y: 1 }} />
-      <StatusBar barStyle={COLORS.statusBar} backgroundColor={COLORS.pageBg} />
+      <StatusBar barStyle={COLORS.statusBar} backgroundColor={SOFT.bg} />
 
       <View style={styles.topBar}>
-        <View style={styles.rolePill}>
-          <Text style={styles.rolePillTxt}>{role === 'enforcer' ? 'Enforcer' : 'Passenger'}</Text>
-        </View>
         {!isLast ? (
           <TouchableOpacity onPress={finish} hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}>
             <Text style={styles.skip}>Skip</Text>
           </TouchableOpacity>
-        ) : <View />}
+        ) : <View style={{ height: 22 }} />}
       </View>
 
       <Animated.View style={[styles.sceneArea, { opacity: fade, transform: [{ translateX: dx }] }]}>
         <Scene key={idx} />
       </Animated.View>
 
-      <Animated.View style={[styles.textArea, { opacity: fade }]}>
-        <Text style={styles.title}>{title}</Text>
-        <Text style={styles.sub}>{sub}</Text>
-      </Animated.View>
+      {/* Green wave with the words and buttons */}
+      <View style={styles.wave}>
+        <Svg width={W} height={WAVE_H} style={StyleSheet.absoluteFill}>
+          <Defs>
+            <SvgGradient id="wave" x1="0" y1="0" x2="1" y2="0.35">
+              <Stop offset="0" stopColor={GRADIENT.wave[0]} />
+              <Stop offset="0.5" stopColor={GRADIENT.wave[1]} />
+              <Stop offset="1" stopColor={GRADIENT.wave[2]} />
+            </SvgGradient>
+          </Defs>
+          <Path d={wavePath(W, WAVE_H)} fill="url(#wave)" />
+        </Svg>
 
-      <View style={styles.footer}>
-        <View style={styles.dots}>
-          {slides.map((_, i) => (
-            <TouchableOpacity key={i} onPress={() => goTo(i)} hitSlop={{ top: 10, bottom: 10, left: 4, right: 4 }}>
-              <View style={[styles.dot, i === idx ? styles.dotOn : null]} />
+        <Animated.View style={[styles.textArea, { opacity: fade }]}>
+          <Text style={styles.title}>{title}</Text>
+          <Text style={styles.sub}>{sub}</Text>
+        </Animated.View>
+
+        <View style={styles.footer}>
+          <View style={styles.dots}>
+            {slides.map((_, i) => (
+              <TouchableOpacity key={i} onPress={() => goTo(i)} hitSlop={{ top: 10, bottom: 10, left: 4, right: 4 }}>
+                <View style={[styles.dot, i === idx ? styles.dotOn : null]} />
+              </TouchableOpacity>
+            ))}
+          </View>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 16 }}>
+            {idx > 0 && (
+              <TouchableOpacity onPress={() => goTo(idx - 1)} hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}>
+                <Text style={styles.back}>Back</Text>
+              </TouchableOpacity>
+            )}
+            <TouchableOpacity style={styles.nextBtn} onPress={isLast ? finish : () => goTo(idx + 1)} activeOpacity={0.85}>
+              <Text style={styles.nextTxt}>{isLast ? 'Get started' : 'Next'}</Text>
             </TouchableOpacity>
-          ))}
-        </View>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
-          {idx > 0 && (
-            <TouchableOpacity onPress={() => goTo(idx - 1)} hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}>
-              <Text style={styles.back}>Back</Text>
-            </TouchableOpacity>
-          )}
-          <TouchableOpacity style={styles.nextBtn} onPress={isLast ? finish : () => goTo(idx + 1)} activeOpacity={0.85}>
-            <Text style={styles.nextTxt}>{isLast ? 'Get started' : 'Next'}</Text>
-          </TouchableOpacity>
+          </View>
         </View>
       </View>
     </View>
   );
 }
 
+// Wavy top edge, drawn for a 390-wide screen and stretched to fit
+function wavePath(w, h) {
+  const x = (v) => (v * w) / 390;
+  return `M0 36 C${x(70)} 0 ${x(150)} 2 ${x(210)} 34 C${x(270)} 66 ${x(330)} 86 ${w} 56 L${w} ${h} L0 ${h} Z`;
+}
+
 // ─── STYLES ───────────────────────────────────────────────────────────────────
 
 const ui = themed(() => ({
   stage: {
-    width: W - 48, backgroundColor: COLORS.cardBg, borderRadius: RADIUS.xl, padding: 16,
-    borderWidth: IS_DARK ? 1 : 0, borderColor: COLORS.border, ...SHADOW.md,
+    width: W - 48, backgroundColor: SOFT.card, borderRadius: 26, padding: 16, boxShadow: SOFT.raised,
   },
+  stageBare: { width: W - 48 },
+  miniTop:   { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  miniIcon:  { width: 26, height: 26, borderRadius: 9, backgroundColor: SOFT.card, boxShadow: SOFT.inset, alignItems: 'center', justifyContent: 'center' },
+  tagline:   { marginTop: 24, fontSize: 14.5, fontFamily: FONTS.semiBold, fontWeight: '600', color: COLORS.accent, letterSpacing: 0.3 },
+  fullLabel: { marginTop: 22, fontSize: 16, fontFamily: FONTS.extraBold, fontWeight: '800' },
+  reportArt: { width: Math.min(W - 96, 280), height: Math.min(W - 96, 280) * 1.16 },
+  pinArea:      { width: 300, height: 290, alignItems: 'center', justifyContent: 'center' },
+  pinRing:      { position: 'absolute' },
+  pinRingOuter: { backgroundColor: IS_DARK ? 'rgba(63,165,122,0.10)' : 'rgba(63,165,122,0.08)' },
+  pinRingInner: { backgroundColor: IS_DARK ? 'rgba(63,165,122,0.16)' : 'rgba(63,165,122,0.14)' },
+  pinDisc:      { width: 120, height: 120, borderRadius: 60, backgroundColor: SOFT.card, boxShadow: SOFT.raisedSm, alignItems: 'center', justifyContent: 'center' },
+  etaBubble:    { position: 'absolute', right: 0, top: 14, paddingHorizontal: 14, paddingVertical: 8, borderRadius: 16, backgroundColor: SOFT.card, boxShadow: SOFT.raisedSm },
+  etaBig:       { fontSize: 20, fontFamily: FONTS.extraBold, fontWeight: '800', color: COLORS.accent },
+  etaSmall:     { fontSize: 12, fontFamily: FONTS.regular, color: SOFT.muted },
+  liveTag:      { position: 'absolute', left: 0, bottom: 34, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, paddingVertical: 7, borderRadius: 999, backgroundColor: SOFT.card, boxShadow: SOFT.raisedXs },
+  liveDot:      { width: 8, height: 8, borderRadius: 4, backgroundColor: '#3FA57A' },
+  liveTxt:      { fontSize: 13, fontFamily: FONTS.extraBold, fontWeight: '800', color: COLORS.accent },
+  miniCard:  { backgroundColor: SOFT.card, borderRadius: 20, paddingHorizontal: 16, paddingVertical: 9, marginBottom: 11, boxShadow: SOFT.raisedSm },
+  miniPlate: { fontSize: 15, fontFamily: FONTS.extraBold, fontWeight: '800', color: COLORS.textPrimary },
+  miniAway:  { fontSize: 12.5, fontFamily: FONTS.regular, fontWeight: '500', color: SOFT.muted },
   route:      { fontSize: 14.5, fontFamily: FONTS.semiBold, color: COLORS.textSecondary, marginTop: 6, marginBottom: 18 },
   featureRow: { flexDirection: 'row', gap: 10 },
   feature:    { alignItems: 'center', backgroundColor: COLORS.pageBg, borderRadius: RADIUS.md, paddingVertical: 12, width: (W - 48 - 32 - 20) / 3 },
@@ -546,22 +551,22 @@ const ui = themed(() => ({
 }));
 
 const styles = themed(() => ({
-  root:      { flex: 1, backgroundColor: COLORS.pageBg },
-  topBar:    { paddingTop: 52, paddingHorizontal: 24, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  rolePill:  { flexDirection: 'row', alignItems: 'center', backgroundColor: COLORS.cardBg, borderRadius: RADIUS.full, paddingHorizontal: 12, paddingVertical: 6, borderWidth: 1, borderColor: COLORS.border },
-  rolePillTxt: { fontSize: 13.5, fontFamily: FONTS.semiBold, color: COLORS.textPrimary },
-  skip:      { fontSize: 15.5, fontFamily: FONTS.semiBold, color: COLORS.textSecondary },
+  root:      { flex: 1, backgroundColor: SOFT.bg },
+  topBar:    { paddingTop: 52, paddingHorizontal: 24, flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center' },
+  skip:      { fontSize: 15.5, fontFamily: FONTS.semiBold, color: COLORS.accent },
 
-  sceneArea: { flex: 1, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 24 },
-  textArea:  { paddingHorizontal: 28, paddingTop: 12 },
-  title:     { fontSize: 24, fontFamily: FONTS.extraBold, color: COLORS.textPrimary, marginBottom: 8, lineHeight: 30 },
-  sub:       { fontSize: 14.5, fontFamily: FONTS.regular, color: COLORS.textSecondary, lineHeight: 21.5 },
+  sceneArea: { flex: 1, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 24, paddingBottom: 20 },
 
-  footer:    { paddingHorizontal: 28, paddingBottom: 40, paddingTop: 22, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  wave:      { height: WAVE_H, justifyContent: 'flex-end' },
+  textArea:  { flex: 1, paddingHorizontal: 28, paddingTop: 88 },
+  title:     { fontSize: 28, lineHeight: 33, fontFamily: FONTS.extraBold, fontWeight: '800', color: '#FFFFFF', marginBottom: 12 },
+  sub:       { fontSize: 15, fontFamily: FONTS.regular, color: 'rgba(255,255,255,0.84)', lineHeight: 22 },
+
+  footer:    { paddingHorizontal: 28, paddingBottom: 28 + SYS_BOTTOM, paddingTop: 16, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   dots:      { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  dot:       { width: 7, height: 7, borderRadius: 4, backgroundColor: COLORS.border },
-  dotOn:     { width: 22, backgroundColor: COLORS.primary },
-  back:      { fontSize: 15.5, fontFamily: FONTS.semiBold, color: COLORS.textSecondary },
-  nextBtn:   { backgroundColor: COLORS.primary, borderRadius: RADIUS.full, paddingHorizontal: 26, height: 48, justifyContent: 'center', alignItems: 'center', ...SHADOW.button },
-  nextTxt:   { color: '#FFFFFF', fontSize: 16, fontFamily: FONTS.extraBold },
+  dot:       { width: 7, height: 7, borderRadius: 4, backgroundColor: 'rgba(255,255,255,0.4)' },
+  dotOn:     { width: 22, backgroundColor: '#FFFFFF' },
+  back:      { fontSize: 15.5, fontFamily: FONTS.semiBold, color: 'rgba(255,255,255,0.88)' },
+  nextBtn:   { backgroundColor: '#FFFFFF', borderRadius: RADIUS.full, paddingHorizontal: 28, height: 48, justifyContent: 'center', alignItems: 'center', boxShadow: '4px 4px 12px rgba(5,30,20,0.35)' },
+  nextTxt:   { color: '#1E5B3C', fontSize: 16, fontFamily: FONTS.extraBold },
 }));

@@ -1,19 +1,20 @@
 import React, { useCallback } from 'react';
 import {
   View, Text, ScrollView, TouchableOpacity,
-  StyleSheet, StatusBar, RefreshControl,
+  StatusBar, RefreshControl,
 } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
 import { fetchPuvDetail } from '../../api/apiService';
-import CapacityMeter from '../../components/CapacityMeter';
-import TempCard from '../../components/TempCard';
 import ErrorBanner from '../../components/ErrorBanner';
 import LiveStamp from '../../components/LiveStamp';
 import useLiveData from '../../hooks/useLiveData';
 import Icon from '../../components/Icon';
 import { GradientFill } from '../../components/Gradient';
-import { COLORS, ROLE, SHADOW, RADIUS , FONTS, themed } from '../../theme';
+import { RingGauge, seatStatus } from '../../components/Soft';
+import { COLORS, ROLE, RADIUS, FONTS, GRADIENT, SOFT, STATUS, themed } from '../../theme';
 
 const T = ROLE.passenger;
+const HOT_LIMIT = 37.5;
 const show = (v) => (v == null || v === '' ? '—' : String(v));
 
 export default function PuvDetailScreen({ route, navigation }) {
@@ -29,15 +30,13 @@ export default function PuvDetailScreen({ route, navigation }) {
   // Header is always there, even before the first answer
   const header = (
     <View style={styles.header}>
-      <GradientFill name="brand" glow />
+      <GradientFill colors={GRADIENT.hero} start={{ x: 0, y: 0 }} end={{ x: 0.6, y: 1 }} />
       <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backBtn} accessibilityLabel="Back" hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
-        <Icon name="chevron-back" size={22} color={COLORS.textOnDark} />
+        <Icon name="chevron-back" size={22} color="#FFFFFF" />
       </TouchableOpacity>
       <View style={styles.headerText}>
         <Text style={styles.headerPlate}>{puv?.plate || plate}</Text>
-        {puv ? (
-          <Text style={styles.headerSub}>{puv.company} · {puv.route}</Text>
-        ) : null}
+        {puv?.company ? <Text style={styles.headerSub} numberOfLines={1}>{puv.company}</Text> : null}
         <LiveStamp updatedAt={live.updatedAt} busy={live.busy} error={live.error} onDark style={{ marginTop: 4 }} />
       </View>
       {puv && (puv.overloaded || puv.hot) && (
@@ -51,14 +50,15 @@ export default function PuvDetailScreen({ route, navigation }) {
   if (!puv) {
     return (
       <View style={styles.root}>
-        <StatusBar barStyle="light-content" backgroundColor={COLORS.dark} />
+        <StatusBar barStyle="light-content" backgroundColor={GRADIENT.hero[0]} />
         {header}
         <View style={styles.splash}>
           {notFound ? (
             <>
               <Text style={styles.splashTitle}>PUV not found</Text>
-              <Text style={styles.splashText}>{plate} isn't on the route right now.</Text>
-              <TouchableOpacity style={[styles.smallBtn, { backgroundColor: T.primary }]} onPress={() => navigation.goBack()}>
+              <Text style={styles.splashText}>{plate} isn't on the road right now.</Text>
+              <TouchableOpacity style={styles.smallBtn} onPress={() => navigation.goBack()} activeOpacity={0.85}>
+                <GradientFill name="button" />
                 <Text style={styles.smallBtnText}>Go back</Text>
               </TouchableOpacity>
             </>
@@ -72,12 +72,20 @@ export default function PuvDetailScreen({ route, navigation }) {
     );
   }
 
-  const over = Math.max(0, puv.passengers - puv.capacity);
-  const free = Math.max(0, puv.capacity - puv.passengers);
+  const st       = seatStatus(puv);
+  const standing = Math.max(0, puv.passengers - puv.capacity);
+  const free     = Math.max(0, puv.capacity - puv.passengers);
+  const statusTag = st.key === 'free' ? 'Within limit' : st.label;
+
+  const temp     = Number(puv.temp);
+  const hasTemp  = puv.temp != null && puv.temp !== '' && !Number.isNaN(temp);
+  const tempCol  = puv.hot ? STATUS.over : STATUS.free;
+  // Thermometer: 20°C at the bottom, 45°C at the top
+  const tempFill = hasTemp ? Math.min(100, Math.max(6, ((temp - 20) / 25) * 100)) : 0;
 
   return (
     <View style={styles.root}>
-      <StatusBar barStyle="light-content" backgroundColor={COLORS.dark} />
+      <StatusBar barStyle="light-content" backgroundColor={GRADIENT.hero[0]} />
       {header}
 
       <ScrollView
@@ -85,111 +93,134 @@ export default function PuvDetailScreen({ route, navigation }) {
         refreshControl={<RefreshControl refreshing={live.refreshing} onRefresh={live.refresh} tintColor={T.primary} colors={[T.primary]} />}
       >
         {live.error && !notFound && (
-          <ErrorBanner error={live.error} onRetry={live.reload} busy={live.busy} style={{ marginBottom: 14 }} />
+          <ErrorBanner error={live.error} onRetry={live.reload} busy={live.busy} style={{ marginBottom: 16 }} />
         )}
 
-        {/* CAPACITY */}
-        <View style={[styles.card, { padding: 0, overflow: 'hidden' }]}>
-          <View style={[styles.cardLabel, { backgroundColor: T.primaryLight }]}>
-            <Text style={[styles.sectionLabel, { color: T.accent }]}>Passenger Load</Text>
-          </View>
-          <View style={{ padding: 18 }}>
-            <CapacityMeter passengers={puv.passengers} capacity={puv.capacity} loadPct={puv.load_pct} />
+        {/* PASSENGER LOAD */}
+        <View style={styles.card}>
+          <Text style={styles.cardLabel}>Passenger load</Text>
+          <View style={styles.loadRow}>
+            <RingGauge passengers={puv.passengers} capacity={puv.capacity} overloaded={puv.overloaded} />
+            <View style={styles.loadFacts}>
+              <LinearGradient colors={[st.from, st.to]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.statusTag}>
+                <Text style={styles.statusTagText}>{statusTag}</Text>
+              </LinearGradient>
+              <View>
+                <Text style={styles.factNum}>{free}</Text>
+                <Text style={styles.factLabel}>seat{free !== 1 ? 's' : ''} free</Text>
+              </View>
+              <View>
+                <Text style={[styles.factNum, standing > 0 && { color: STATUS.over.text }]}>{standing}</Text>
+                <Text style={styles.factLabel}>standing</Text>
+              </View>
+            </View>
           </View>
         </View>
 
         {/* TEMPERATURE */}
-        <TempCard temp={puv.temp} hot={puv.hot} />
-
-        {/* VEHICLE INFO */}
-        <View style={styles.card}>
-          <Text style={styles.sectionLabel}>Vehicle Info</Text>
-          <View style={styles.infoGrid}>
-            {[
-              ['Plate',    puv.plate],
-              ['Driver',   puv.driver],
-              ['Route',    puv.route],
-              ['Schedule', puv.schedule],
-              ['Speed',    puv.speed],
-              ['Location', puv.loc_name],
-            ].map(([label, value]) => (
-              <View key={label} style={styles.infoItem}>
-                <Text style={styles.infoLabel}>{label}</Text>
-                <Text style={styles.infoValue} numberOfLines={2}>{show(value)}</Text>
-              </View>
-            ))}
-          </View>
-        </View>
-
-        {/* STATUS */}
-        <View style={styles.card}>
-          <Text style={styles.sectionLabel}>Live Status</Text>
-          <View style={styles.statusRow}>
-            <View style={[styles.statusDot, { backgroundColor: puv.overloaded ? COLORS.danger : COLORS.success }]} />
-            <Text style={styles.statusText}>
-              {puv.overloaded
-                ? `Overloaded by ${over} passenger${over !== 1 ? 's' : ''}`
-                : `Within capacity (${free} seat${free !== 1 ? 's' : ''} available)`}
+        <View style={[styles.card, styles.tempCard]}>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.cardLabel}>Cabin temperature</Text>
+            <Text style={styles.tempValue}>{hasTemp ? `${puv.temp}°C` : '—'}</Text>
+            <Text style={styles.tempNote}>
+              <Text style={{ color: tempCol.text, fontFamily: FONTS.extraBold, fontWeight: '800' }}>{puv.hot ? 'Too hot' : 'Normal'}</Text>
+              <Text style={{ color: SOFT.muted }}> · limit {HOT_LIMIT}°C</Text>
             </Text>
           </View>
-          {puv.hot && (
-            <View style={[styles.statusRow, { marginTop: 8 }]}>
-              <View style={[styles.statusDot, { backgroundColor: COLORS.warning }]} />
-              <Text style={styles.statusText}>Cabin temperature elevated ({puv.temp}°C)</Text>
+          <View style={styles.thermo} accessible={false}>
+            <View style={styles.thermoTube}>
+              <LinearGradient colors={[tempCol.from, tempCol.to]} style={[styles.thermoFill, { height: `${tempFill}%` }]} />
             </View>
-          )}
-          <Text style={styles.lastUpdate}>Sensor reading: {show(puv.last_update)}</Text>
+            <LinearGradient colors={[tempCol.from, tempCol.to]} style={styles.thermoBulb} />
+          </View>
+        </View>
+        {puv.hot && (
+          <View style={styles.hotNote}>
+            <Icon name="warning" size={16} color={STATUS.over.text} />
+            <Text style={styles.hotText}>The cabin is above the safe limit. Passengers may be at risk.</Text>
+          </View>
+        )}
+
+        {/* VEHICLE INFO */}
+        <View style={styles.tiles}>
+          {[
+            ['person-outline',      'Driver',   puv.driver],
+            ['location-outline',    'Location', puv.loc_name],
+            ['speedometer-outline', 'Speed',    puv.speed],
+            ['git-branch-outline',  'Route',    puv.route],
+            ['time-outline',        'Schedule', puv.schedule],
+            ['pulse-outline',       'Sensor',   puv.last_update],
+          ].map(([icon, label, value]) => (
+            <View key={label} style={styles.tile}>
+              <View style={styles.tileIcon}>
+                <Icon name={icon} size={17} color={T.accent} />
+              </View>
+              <Text style={styles.tileLabel}>{label}</Text>
+              <Text style={styles.tileValue} numberOfLines={2}>{show(value)}</Text>
+            </View>
+          ))}
         </View>
 
         {/* REPORT BUTTON */}
         <TouchableOpacity
-          style={[styles.reportBtn, { backgroundColor: T.primary }]}
+          style={styles.reportBtn}
           onPress={() => navigation.navigate('Complaint', { plate: puv.plate, puv })}
           activeOpacity={0.85}
         >
-            <GradientFill name="button" />
-          <Icon name="megaphone-outline" size={19} color="#fff" />
-          <Text style={styles.reportText}>Report a Violation</Text>
+          <GradientFill name="button" />
+          <Icon name="megaphone-outline" size={19} color="#FFFFFF" />
+          <Text style={styles.reportText}>Report a violation</Text>
         </TouchableOpacity>
 
-        <View style={{ height: 40 }} />
+        <View style={{ height: 30 }} />
       </ScrollView>
     </View>
   );
 }
 
 const styles = themed(() => ({
-  root:   { flex: 1, backgroundColor: COLORS.pageBg },
-  splash: { flex: 1, backgroundColor: COLORS.pageBg, justifyContent: 'center', alignItems: 'center', padding: 24 },
-  splashTitle: { fontSize: 20, fontFamily: 'Outfit_ExtraBold', fontWeight: '800', color: COLORS.textPrimary, marginBottom: 6 },
-  splashText: { marginTop: 4, marginBottom: 16, fontFamily: 'Outfit_SemiBold', fontWeight: '700', fontSize: 16, color: COLORS.textSecondary, textAlign: 'center' },
-  smallBtn:     { borderRadius: RADIUS.md, paddingHorizontal: 24, paddingVertical: 10 },
-  smallBtnText: { color: '#fff', fontFamily: 'Outfit_SemiBold', fontWeight: '700', fontSize: 15.5 },
-  scroll: { padding: 16 },
+  root:   { flex: 1, backgroundColor: SOFT.bg },
+  splash: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 24 },
+  splashTitle: { fontSize: 20, fontFamily: FONTS.extraBold, fontWeight: '800', color: COLORS.textPrimary, marginBottom: 6 },
+  splashText:  { marginTop: 4, marginBottom: 16, fontFamily: FONTS.semiBold, fontWeight: '700', fontSize: 16, color: COLORS.textSecondary, textAlign: 'center' },
+  smallBtn:     { borderRadius: RADIUS.full, paddingHorizontal: 26, paddingVertical: 12, overflow: 'hidden' },
+  smallBtnText: { color: '#FFFFFF', fontFamily: FONTS.extraBold, fontWeight: '800', fontSize: 15.5 },
+  scroll: { padding: 18, paddingTop: 20 },
 
-  header:      { backgroundColor: COLORS.dark, overflow: 'hidden', borderBottomLeftRadius: RADIUS.xl, borderBottomRightRadius: RADIUS.xl, paddingTop: 52, paddingBottom: 24, paddingHorizontal: 16, flexDirection: 'row', alignItems: 'center', gap: 12},
-  backBtn:     { width: 44, height: 44, borderRadius: 14, backgroundColor: 'rgba(255,255,255,0.16)', justifyContent: 'center', alignItems: 'center' },
-  backIcon:    { fontSize: 20, color: COLORS.textOnDark },
+  header:      { overflow: 'hidden', borderBottomLeftRadius: 28, borderBottomRightRadius: 28, paddingTop: 52, paddingBottom: 22, paddingHorizontal: 18, flexDirection: 'row', alignItems: 'center', gap: 14 },
+  backBtn:     { width: 44, height: 44, borderRadius: 14, backgroundColor: 'rgba(255,255,255,0.14)', justifyContent: 'center', alignItems: 'center' },
   headerText:  { flex: 1 },
-  headerPlate: { fontSize: 22, fontFamily: 'Outfit_ExtraBold', fontWeight: '900', color: COLORS.textOnDark },
-  headerSub:   { fontSize: 13.5, color: 'rgba(255,255,255,0.8)', fontFamily: 'Outfit_SemiBold', fontWeight: '600', marginTop: 2 },
+  headerPlate: { fontSize: 22, fontFamily: FONTS.extraBold, fontWeight: '800', color: '#FFFFFF' },
+  headerSub:   { fontSize: 13.5, color: 'rgba(255,255,255,0.78)', fontFamily: FONTS.semiBold, fontWeight: '600', marginTop: 2 },
   criticalPill:{ backgroundColor: COLORS.alert, borderRadius: RADIUS.full, paddingHorizontal: 10, paddingVertical: 4 },
-  criticalText:{ fontSize: 12.5, fontFamily: 'Outfit_ExtraBold', fontWeight: '800', color: COLORS.onAlert },
+  criticalText:{ fontSize: 12.5, fontFamily: FONTS.extraBold, fontWeight: '800', color: COLORS.onAlert },
 
-  card:         { backgroundColor: COLORS.cardBg, borderRadius: RADIUS.lg, marginBottom: 14, borderWidth: 1, borderColor: COLORS.border, ...SHADOW.card },
-  cardLabel:    { paddingHorizontal: 18, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: COLORS.border },
-  sectionLabel: { fontSize: 15.5, fontFamily: 'Outfit_ExtraBold', fontWeight: '800', padding: 18, paddingBottom: 0 },
+  card:      { backgroundColor: SOFT.card, borderRadius: 26, padding: 18, marginBottom: 20, boxShadow: SOFT.raised },
+  cardLabel: { fontSize: 14.5, fontFamily: FONTS.extraBold, fontWeight: '800', color: SOFT.muted },
 
-  infoGrid:  { flexDirection: 'row', flexWrap: 'wrap', gap: 10, padding: 18, paddingTop: 14 },
-  infoItem:  { width: '47%', backgroundColor: T.primaryLight, borderRadius: RADIUS.sm, padding: 11, borderWidth: 1, borderColor: T.primaryMid },
-  infoLabel: { fontSize: 12, fontFamily: 'Outfit_SemiBold', fontWeight: '700', color: COLORS.textMuted, marginBottom: 4 },
-  infoValue: { fontSize: 14.5, fontFamily: 'Outfit_ExtraBold', fontWeight: '800', color: COLORS.textPrimary },
+  loadRow:       { flexDirection: 'row', alignItems: 'center', gap: 20, marginTop: 14 },
+  loadFacts:     { flex: 1, gap: 10 },
+  statusTag:     { alignSelf: 'flex-start', borderRadius: 10, paddingHorizontal: 12, paddingVertical: 5 },
+  statusTagText: { color: '#FFFFFF', fontSize: 13, fontFamily: FONTS.extraBold, fontWeight: '800' },
+  factNum:       { fontSize: 24, lineHeight: 28, fontFamily: FONTS.extraBold, fontWeight: '800', color: COLORS.textPrimary },
+  factLabel:     { fontSize: 12.5, fontFamily: FONTS.regular, color: SOFT.muted },
 
-  statusRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 18, paddingTop: 14 },
-  statusDot: { width: 10, height: 10, borderRadius: 5 },
-  statusText:{ fontSize: 14.5, color: COLORS.textSecondary, fontFamily: 'Outfit_SemiBold', fontWeight: '600', flex: 1 },
-  lastUpdate:{ fontSize: 12.5, color: COLORS.textMuted, marginTop: 12, fontFamily: 'Outfit_Regular', fontWeight: '500', paddingHorizontal: 18, paddingBottom: 18 },
+  tempCard:  { flexDirection: 'row', alignItems: 'center', gap: 16 },
+  tempValue: { fontSize: 38, lineHeight: 44, fontFamily: FONTS.extraBold, fontWeight: '800', color: COLORS.textPrimary, marginTop: 4 },
+  tempNote:  { fontSize: 13.5, fontFamily: FONTS.regular, marginTop: 2 },
+  thermo:    { alignItems: 'center', width: 40 },
+  thermoTube:{ width: 20, height: 84, borderRadius: 10, padding: 3, backgroundColor: SOFT.card, boxShadow: SOFT.inset, justifyContent: 'flex-end', overflow: 'hidden' },
+  thermoFill:{ width: '100%', borderRadius: 7 },
+  thermoBulb:{ width: 32, height: 32, borderRadius: 16, marginTop: -6, boxShadow: SOFT.knob },
+  hotNote:   { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: -8, marginBottom: 20, paddingHorizontal: 14, paddingVertical: 10, borderRadius: 14, backgroundColor: SOFT.card, boxShadow: SOFT.inset },
+  hotText:   { flex: 1, fontSize: 13.5, lineHeight: 18, fontFamily: FONTS.semiBold, fontWeight: '600', color: STATUS.over.text },
 
-  reportBtn:  { borderRadius: RADIUS.lg, height: 56, flexDirection: 'row', gap: 10, justifyContent: 'center', alignItems: 'center', marginBottom: 6, ...SHADOW.button, shadowColor: T.primary , overflow: 'hidden' },
-  reportText: { color: '#fff', fontSize: 16, fontFamily: 'Outfit_ExtraBold', fontWeight: '800' },
+  tiles:     { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: 16, marginBottom: 24 },
+  tile:      { width: '31%', backgroundColor: SOFT.card, borderRadius: 18, boxShadow: SOFT.raisedSm, paddingVertical: 12, paddingHorizontal: 8, alignItems: 'center', gap: 5 },
+  tileIcon:  { width: 34, height: 34, borderRadius: 12, backgroundColor: SOFT.card, boxShadow: SOFT.inset, alignItems: 'center', justifyContent: 'center' },
+  tileLabel: { fontSize: 11.5, fontFamily: FONTS.regular, color: SOFT.muted },
+  tileValue: { fontSize: 13.5, fontFamily: FONTS.extraBold, fontWeight: '800', color: COLORS.textPrimary, textAlign: 'center' },
+
+  reportBtn:  { borderRadius: 28, height: 56, flexDirection: 'row', gap: 10, justifyContent: 'center', alignItems: 'center', overflow: 'hidden', boxShadow: SOFT.raisedSm },
+  reportText: { color: '#FFFFFF', fontSize: 16, fontFamily: FONTS.extraBold, fontWeight: '800' },
 }));
