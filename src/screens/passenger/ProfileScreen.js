@@ -1,10 +1,9 @@
 import React, { useState, useCallback } from 'react';
 import {
   View, Text, TextInput, TouchableOpacity, ScrollView,
-  StyleSheet, StatusBar, Alert, ActivityIndicator,
-  Platform,
+  StatusBar, Alert, ActivityIndicator,
 } from 'react-native';
-import { useFocusEffect, useNavigation } from '@react-navigation/native';
+import { useFocusEffect } from '@react-navigation/native';
 import { updatePassengerProfile, changePassengerPassword } from '../../api/apiService';
 import { friendlyError } from '../../api/errors';
 import { showToast } from '../../components/Toast';
@@ -15,50 +14,88 @@ import Logo from '../../components/Logo';
 import { Field } from '../../components/ui';
 import Gradient, { GradientFill } from '../../components/Gradient';
 import useKeyboardScroll, { fieldFocused } from '../../hooks/useKeyboardScroll';
-import { COLORS, ROLE, SHADOW, RADIUS , FONTS, themed } from '../../theme';
+import { COLORS, SHADOW, RADIUS, themed } from '../../theme';
 
-const T = ROLE.passenger;
+function toLocal10(raw) {
+  const digits = String(raw || '').replace(/\D/g, '');
+  if (digits.startsWith('63') && digits.length >= 12) return digits.slice(2, 12);
+  if (digits.startsWith('0') && digits.length >= 11)  return digits.slice(1, 11);
+  return digits.slice(0, 10);
+}
 
 export default function ProfileScreen() {
-  const kb = useKeyboardScroll();          // keeps the box you type in above the keyboard
-  const { user, logout, switchRole, requestDashTutorial, updateUser } = useAuth();
-  const navigation = useNavigation();
+  const kb = useKeyboardScroll();
+  const { user, logout, updateUser } = useAuth();
 
-  // The tutorial highlights elements on the Home tab, so jump there first —
-  // then flag the request, which HomeScreen picks up when it gains focus.
-  const handleReplayTutorial = useCallback(() => {
-    navigation.navigate('PUVs');
-    requestDashTutorial('passenger');
-  }, [navigation, requestDashTutorial]);
-
-  const [mobile,     setMobile]     = useState(user?.mobile || '');
+  const [mobile,     setMobile]     = useState(() => toLocal10(user?.mobile));
+  const [email,      setEmail]      = useState(() => (user?.email || '').trim());
   const [saving,     setSaving]     = useState(false);
+
   const [showPwForm, setShowPwForm] = useState(false);
   const [currentPw,  setCurrentPw]  = useState('');
   const [newPw,      setNewPw]      = useState('');
   const [confirmPw,  setConfirmPw]  = useState('');
   const [pwSaving,   setPwSaving]   = useState(false);
 
-  useFocusEffect(useCallback(() => { setMobile(user?.mobile || ''); }, [user]));
+  useFocusEffect(
+    useCallback(() => {
+      setMobile(toLocal10(user?.mobile));
+      setEmail((user?.email || '').trim());
+    }, [user?.mobile, user?.email])
+  );
 
-  const mobileChanged = mobile.trim() !== (user?.mobile || '').trim();
+  const handleMobileChange = (text) => {
+    let digits = text.replace(/\D/g, '');
+    if (digits.startsWith('63') && digits.length > 10) digits = digits.slice(2);
+    if (digits.startsWith('0')) digits = digits.slice(1);
+    setMobile(digits.slice(0, 10));
+  };
+
+  const initialMobile = toLocal10(user?.mobile);
+  const initialEmail  = (user?.email || '').trim();
+
+  const hasChanges =
+    mobile.trim() !== initialMobile ||
+    email.trim().toLowerCase() !== initialEmail.toLowerCase();
 
   const { mode: themeMode, setMode: setThemeMode } = useThemeMode();
   const chooseTheme = (m) => {
     if (m === themeMode) return;
     setThemeMode(m);
-    const msg = m === 'dark' ? 'Dark mode on' : m === 'light' ? 'Light mode on' : "Following your phone's setting";
+    const msg = m === 'dark' ? 'Dark mode on' : 'Light mode on';
     setTimeout(() => showToast(msg), 120);
   };
 
   const handleSave = async () => {
-    if (!mobileChanged) return;
+    if (!hasChanges) return;
+
+    const cleanMobile = mobile.trim();
+    const cleanEmail  = email.trim();
+
+    if (cleanMobile.length > 0 && (cleanMobile.length !== 10 || !cleanMobile.startsWith('9'))) {
+      Alert.alert('Invalid Number', 'Enter a valid 10-digit Philippine mobile number starting with 9 (e.g. 9171234567).');
+      return;
+    }
+
+    if (cleanEmail.length > 0 && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      Alert.alert('Invalid Email', 'Please enter a valid email address.');
+      return;
+    }
+
+    const formattedMobile = cleanMobile ? `+63${cleanMobile}` : '';
+
     setSaving(true);
     try {
-      const res = await updatePassengerProfile({ mobile: mobile.trim() });
-      // Keep the new number on this phone too, so it's still there next time
-      await updateUser({ mobile: res?.mobile ?? mobile.trim() });
-      showToast('Mobile number saved');
+      const payload = {
+        mobile: formattedMobile,
+        email: cleanEmail,
+      };
+      const res = await updatePassengerProfile(payload);
+      await updateUser({
+        mobile: res?.mobile ?? formattedMobile,
+        email:  res?.email  ?? cleanEmail,
+      });
+      showToast('Profile updated');
     } catch (err) {
       Alert.alert("Couldn't save", friendlyError(err, 'Could not save profile.'));
     } finally {
@@ -89,17 +126,20 @@ export default function ProfileScreen() {
       { text: 'Log Out', style: 'destructive', onPress: logout },
     ]);
 
-  const handleSwitchRole = () =>
-    Alert.alert('Switch to Enforcer Mode', 'This will end your passenger session.', [
-      { text: 'Cancel', style: 'cancel' },
-      { text: 'Switch', onPress: () => switchRole('enforcer') },
-    ]);
+  const accountDetails = [
+    ['Full Name', user?.full_name || '—'],
+    ['Username',  user?.username  || '—'],
+    ['Email',     user?.email     || '—'],
+    ['Mobile',    initialMobile ? `+63 ${initialMobile}` : '—'],
+    ['Role',      'Passenger'],
+    ['Route',     'Bugo–Igpit'],
+  ];
 
   return (
     <View style={styles.root}>
       <StatusBar barStyle="light-content" backgroundColor={COLORS.dark} />
 
-      {/* HEADER (gradient hero) */}
+      {/* HEADER (gradient hero with universal MaxSeat Alert logo) */}
       <View style={styles.header}>
         <GradientFill name="brand" glow />
         <Logo size="header" onDark style={{ marginBottom: 18 }} />
@@ -122,52 +162,73 @@ export default function ProfileScreen() {
 
       <ScrollView {...kb.scrollProps} contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
 
-        {/* ACCOUNT INFO */}
+        {/* ACCOUNT INFO (Flat rows without inner boxes) */}
         <View style={styles.card}>
           <Text style={styles.sectionLabel}>Account info</Text>
-          <View style={styles.infoGrid}>
-            {[
-              ['Full Name', user?.full_name || '—'],
-              ['Username',  user?.username  || '—'],
-              ['Role',      'Passenger'],
-              ['Route',     'Bugo–Igpit'],
-            ].map(([label, value]) => (
-              <View key={label} style={[styles.infoItem, { backgroundColor: T.primaryLight, borderColor: T.primaryMid }]}>
+          {accountDetails.map(([label, value], index) => {
+            const isLast = index === accountDetails.length - 1;
+            return (
+              <View key={label} style={[styles.infoRow, !isLast && styles.infoRowDivider]}>
                 <Text style={styles.infoLabel}>{label}</Text>
                 <Text style={styles.infoValue} numberOfLines={1}>{value}</Text>
               </View>
-            ))}
-          </View>
+            );
+          })}
         </View>
 
         {/* EDIT PROFILE */}
         <View style={styles.card}>
           <Text style={styles.sectionLabel}>Edit profile</Text>
+
+          {/* EMAIL */}
+          <Text style={styles.fieldLabel}>Email address</Text>
+          <View style={[styles.inputWrap, { marginBottom: 14 }]}>
+            <Icon name="mail-outline" size={18} color={COLORS.textMuted} style={styles.inputIcon} />
+            <TextInput
+              onFocus={fieldFocused}
+              style={styles.input}
+              value={email}
+              onChangeText={setEmail}
+              placeholder="e.g. juan@email.com"
+              placeholderTextColor={COLORS.textMuted}
+              keyboardType="email-address"
+              autoCapitalize="none"
+              autoCorrect={false}
+              returnKeyType="next"
+            />
+          </View>
+
+          {/* MOBILE NUMBER WITH PH FLAG + +63 */}
           <Text style={styles.fieldLabel}>Mobile number</Text>
           <View style={styles.inputWrap}>
-            <Icon name="call-outline" size={17} color={COLORS.textMuted} style={styles.inputIcon} />
+            <View style={styles.phPrefix}>
+              <Text style={styles.phFlag}>🇵🇭</Text>
+              <Text style={styles.phCode}>+63</Text>
+            </View>
             <TextInput
               onFocus={fieldFocused}
               style={styles.input}
               value={mobile}
-              onChangeText={setMobile}
-              placeholder="e.g. 09171234567"
+              onChangeText={handleMobileChange}
+              placeholder="917 123 4567"
               placeholderTextColor={COLORS.textMuted}
-              keyboardType="phone-pad"
-              maxLength={13}
+              keyboardType="number-pad"
+              maxLength={10}
               returnKeyType="done"
               onSubmitEditing={handleSave}
             />
           </View>
+
           <TouchableOpacity
-            style={[styles.saveBtn, { backgroundColor: COLORS.primary }, (saving || !mobileChanged) && { opacity: 0.45 }]}
+            style={[styles.saveBtn, { backgroundColor: COLORS.primary }, (saving || !hasChanges) && { opacity: 0.45 }]}
             onPress={handleSave}
-            disabled={saving || !mobileChanged}
+            disabled={saving || !hasChanges}
+            activeOpacity={0.85}
           >
             <GradientFill name="button" />
             {saving
               ? <ActivityIndicator color="#fff" size="small" />
-              : <Text style={styles.saveBtnText}>{mobileChanged ? 'Save changes' : 'No changes'}</Text>
+              : <Text style={styles.saveBtnText}>{hasChanges ? 'Save changes' : 'No changes'}</Text>
             }
           </TouchableOpacity>
         </View>
@@ -175,11 +236,11 @@ export default function ProfileScreen() {
         {/* CHANGE PASSWORD */}
         <View style={styles.card}>
           <TouchableOpacity style={styles.pwToggleRow} onPress={() => setShowPwForm(v => !v)}>
-            <Text style={styles.sectionLabel}>Change password</Text>
+            <Text style={[styles.sectionLabel, { marginBottom: 0 }]}>Change password</Text>
             <Icon name={showPwForm ? 'chevron-up' : 'chevron-down'} size={18} color={COLORS.textSecondary} />
           </TouchableOpacity>
           {showPwForm && (
-            <View style={{ marginTop: 12 }}>
+            <View style={{ marginTop: 14 }}>
               {[
                 { label: 'Current password',     value: currentPw, setter: setCurrentPw },
                 { label: 'New password',         value: newPw,     setter: setNewPw     },
@@ -217,11 +278,11 @@ export default function ProfileScreen() {
           )}
         </View>
 
-        {/* APPEARANCE */}
+        {/* APPEARANCE (Light and Dark only) */}
         <View style={styles.card}>
           <Text style={styles.sectionLabel}>Appearance</Text>
           <View style={styles.segment}>
-            {[['light', 'Light'], ['dark', 'Dark'], ['system', 'Phone']].map(([m, label]) => {
+            {[['light', 'Light'], ['dark', 'Dark']].map(([m, label]) => {
               const on = themeMode === m;
               return (
                 <TouchableOpacity
@@ -237,31 +298,8 @@ export default function ProfileScreen() {
               );
             })}
           </View>
-          <Text style={styles.segHint}>
-            {themeMode === 'system' ? "Follows your phone's light or dark setting." : 'Saved on this phone.'}
-          </Text>
+          <Text style={styles.segHint}>Saved on this phone.</Text>
         </View>
-
-        {/* TUTORIAL */}
-        <TouchableOpacity
-          style={styles.tutorialBtn}
-          onPress={handleReplayTutorial}
-          activeOpacity={0.85}
-        >
-          <Icon name="play-circle-outline" size={24} color={COLORS.accent} style={styles.tutorialIcon} />
-          <View>
-            <Text style={styles.tutorialLabel}>Replay Tutorial</Text>
-            <Text style={styles.tutorialDesc}>Watch the app walkthrough again</Text>
-          </View>
-        </TouchableOpacity>
-
-        {/* SWITCH ROLE */}
-        <TouchableOpacity style={styles.switchBtn} onPress={handleSwitchRole} activeOpacity={0.85}>
-          <View>
-            <Text style={styles.switchLabel}>Switch to Enforcer Mode</Text>
-            <Text style={styles.switchDesc}>Log in as an LTFRB officer</Text>
-          </View>
-        </TouchableOpacity>
 
         {/* LOGOUT */}
         <TouchableOpacity style={styles.logoutBtn} onPress={handleLogout} activeOpacity={0.85}>
@@ -281,54 +319,46 @@ const styles = themed(() => ({
   root:   { flex: 1, backgroundColor: COLORS.pageBg },
   scroll: { padding: 16 },
 
-  header:     { backgroundColor: COLORS.dark, overflow: 'hidden', paddingTop: 52, paddingBottom: 26, paddingHorizontal: 20, borderBottomLeftRadius: RADIUS.xl, borderBottomRightRadius: RADIUS.xl },
-  avatarRow:  { flexDirection: 'row', alignItems: 'center', gap: 16 },
-  avatar:     { width: 68, height: 68, borderRadius: 22, justifyContent: 'center', alignItems: 'center' },
+  header:        { backgroundColor: COLORS.dark, overflow: 'hidden', paddingTop: 52, paddingBottom: 26, paddingHorizontal: 20, borderBottomLeftRadius: RADIUS.xl, borderBottomRightRadius: RADIUS.xl },
+  avatarRow:     { flexDirection: 'row', alignItems: 'center', gap: 16 },
+  avatar:        { width: 68, height: 68, borderRadius: 22, justifyContent: 'center', alignItems: 'center' },
   avatarInitial: { fontSize: 30, fontFamily: 'Outfit_ExtraBold', fontWeight: '900', color: COLORS.onAlert },
-  name:       { fontSize: 22, lineHeight: 28, fontFamily: 'Outfit_ExtraBold', fontWeight: '800', color: '#FFFFFF' },
-  username:   { fontSize: 14.5, fontFamily: 'Outfit_SemiBold', fontWeight: '700', marginTop: 1, color: 'rgba(255,255,255,0.8)' },
-  rolePill:   { flexDirection: 'row', alignItems: 'center', gap: 5, alignSelf: 'flex-start', borderRadius: RADIUS.full, paddingHorizontal: 11, paddingVertical: 5, marginTop: 8, backgroundColor: 'rgba(255,255,255,0.16)' },
-  rolePillText: { fontSize: 13, fontFamily: 'Outfit_SemiBold', fontWeight: '700', color: '#FFFFFF' },
+  name:          { fontSize: 22, lineHeight: 28, fontFamily: 'Outfit_ExtraBold', fontWeight: '800', color: '#FFFFFF' },
+  username:      { fontSize: 14.5, fontFamily: 'Outfit_SemiBold', fontWeight: '700', marginTop: 1, color: 'rgba(255,255,255,0.8)' },
+  rolePill:      { flexDirection: 'row', alignItems: 'center', gap: 5, alignSelf: 'flex-start', borderRadius: RADIUS.full, paddingHorizontal: 11, paddingVertical: 5, marginTop: 8, backgroundColor: 'rgba(255,255,255,0.16)' },
+  rolePillText:  { fontSize: 13, fontFamily: 'Outfit_SemiBold', fontWeight: '700', color: '#FFFFFF' },
 
   card:         { backgroundColor: COLORS.cardBg, borderRadius: RADIUS.lg, padding: 18, marginBottom: 14, borderWidth: 1, borderColor: COLORS.border, ...SHADOW.card },
   sectionLabel: { fontSize: 15.5, fontFamily: 'Outfit_ExtraBold', fontWeight: '800', color: COLORS.textPrimary, marginBottom: 14 },
 
-  infoGrid:  { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
-  infoItem:  { width: '47%', borderRadius: RADIUS.sm, padding: 11, borderWidth: 1 },
-  infoLabel: { fontSize: 11, fontFamily: 'Outfit_SemiBold', fontWeight: '700', color: COLORS.textMuted, marginBottom: 4 },
-  infoValue: { fontSize: 14.5, fontFamily: 'Outfit_ExtraBold', fontWeight: '800', color: COLORS.textPrimary },
+  infoRow:        { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 11 },
+  infoRowDivider: { borderBottomWidth: 1, borderBottomColor: COLORS.border },
+  infoLabel:      { fontSize: 13.5, fontFamily: 'Outfit_SemiBold', fontWeight: '600', color: COLORS.textSecondary },
+  infoValue:      { fontSize: 14.5, fontFamily: 'Outfit_ExtraBold', fontWeight: '800', color: COLORS.textPrimary, maxWidth: '60%', textAlign: 'right' },
 
   fieldLabel: { fontSize: 12.5, fontFamily: 'Outfit_SemiBold', fontWeight: '700', color: COLORS.textSecondary, marginBottom: 7 },
   inputWrap:  { flexDirection: 'row', alignItems: 'center', borderWidth: 1.5, borderColor: COLORS.border, borderRadius: RADIUS.md, backgroundColor: COLORS.pageBg, paddingHorizontal: 12, height: 50 },
   inputIcon:  { marginRight: 8 },
   input:      { flex: 1, fontSize: 15.5, color: COLORS.textPrimary, fontFamily: 'Outfit_Regular', fontWeight: '500' },
-  textInput:  { borderWidth: 1.5, borderColor: COLORS.border, borderRadius: RADIUS.md, backgroundColor: COLORS.pageBg, paddingHorizontal: 14, height: 50, fontSize: 15.5, color: COLORS.textPrimary, fontFamily: 'Outfit_Regular', fontWeight: '500' },
+
+  phPrefix: { flexDirection: 'row', alignItems: 'center', paddingRight: 10, marginRight: 10, borderRightWidth: 1.5, borderRightColor: COLORS.border, gap: 6 },
+  phFlag:   { fontSize: 18 },
+  phCode:   { fontSize: 15, fontFamily: 'Outfit_ExtraBold', fontWeight: '800', color: COLORS.textPrimary },
 
   saveBtn:     { borderRadius: RADIUS.md, height: 54, justifyContent: 'center', alignItems: 'center', marginTop: 16, overflow: 'hidden' },
   saveBtnText: { color: '#fff', fontSize: 16, fontFamily: 'Outfit_ExtraBold', fontWeight: '800' },
 
   pwHint:      { fontSize: 13.5, color: COLORS.textSecondary, fontFamily: 'Outfit_SemiBold', fontWeight: '600', marginTop: -4 },
   pwToggleRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  pwToggleIcon:{ fontSize: 14.5, color: COLORS.textSecondary, fontFamily: 'Outfit_ExtraBold', fontWeight: '800' },
 
-  segment:      { flexDirection: 'row', backgroundColor: COLORS.inputBg, borderRadius: RADIUS.md, padding: 4, gap: 4, borderWidth: 1, borderColor: COLORS.border },
-  segBtn:       { flex: 1, height: 40, borderRadius: RADIUS.sm, justifyContent: 'center', alignItems: 'center' },
-  segBtnOn:     { backgroundColor: COLORS.primary },
-  segText:      { fontSize: 15.5, fontFamily: 'Outfit_SemiBold', fontWeight: '700', color: COLORS.textSecondary },
-  segTextOn:    { color: '#FFFFFF' },
-  segHint:      { fontSize: 13.5, color: COLORS.textMuted, fontFamily: 'Outfit_SemiBold', fontWeight: '600', marginTop: 10 },
-  tutorialBtn:  { backgroundColor: COLORS.cardBg, borderRadius: RADIUS.lg, height: 60, flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 18, borderWidth: 1.5, borderColor: COLORS.primary + '40', marginBottom: 12, ...SHADOW.card },
-  tutorialIcon: { fontSize: 18, color: COLORS.accent, width: 24, textAlign: 'center' },
-  tutorialLabel:{ fontSize: 16, fontFamily: 'Outfit_ExtraBold', fontWeight: '800', color: COLORS.accent },
-  tutorialDesc: { fontSize: 12.5, color: COLORS.textSecondary, fontFamily: 'Outfit_Regular', fontWeight: '500', marginTop: 1 },
-
-  switchBtn:  { backgroundColor: COLORS.cardBg, borderRadius: RADIUS.lg, height: 60, flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 18, borderWidth: 1.5, borderColor: COLORS.darkBorder, marginBottom: 12, ...SHADOW.card },
-  switchIcon: { fontSize: 24 },
-  switchLabel:{ fontSize: 16, fontFamily: 'Outfit_ExtraBold', fontWeight: '800', color: COLORS.textPrimary },
-  switchDesc: { fontSize: 12.5, color: COLORS.textSecondary, fontFamily: 'Outfit_Regular', fontWeight: '500', marginTop: 1 },
+  segment:   { flexDirection: 'row', backgroundColor: COLORS.inputBg, borderRadius: RADIUS.md, padding: 4, gap: 4, borderWidth: 1, borderColor: COLORS.border },
+  segBtn:    { flex: 1, height: 40, borderRadius: RADIUS.sm, justifyContent: 'center', alignItems: 'center' },
+  segBtnOn:  { backgroundColor: COLORS.primary },
+  segText:   { fontSize: 15.5, fontFamily: 'Outfit_SemiBold', fontWeight: '700', color: COLORS.textSecondary },
+  segTextOn: { color: '#FFFFFF' },
+  segHint:   { fontSize: 13.5, color: COLORS.textMuted, fontFamily: 'Outfit_SemiBold', fontWeight: '600', marginTop: 10 },
 
   logoutBtn:  { backgroundColor: COLORS.cardBg, borderRadius: RADIUS.lg, height: 54, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 10, borderWidth: 1.5, borderColor: COLORS.dangerLight, marginBottom: 14 },
-  logoutIcon: { fontSize: 18, color: COLORS.danger },
   logoutText: { color: COLORS.danger, fontSize: 16, fontFamily: 'Outfit_ExtraBold', fontWeight: '800' },
 
   footer: { textAlign: 'center', color: COLORS.textMuted, fontSize: 12.5, fontFamily: 'Outfit_Regular', fontWeight: '500', marginBottom: 8 },

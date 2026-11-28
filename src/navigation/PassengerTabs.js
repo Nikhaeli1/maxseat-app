@@ -5,7 +5,7 @@ import HomeScreen      from '../screens/passenger/HomeScreen';
 import MapScreen       from '../screens/passenger/MapScreen';
 import MyReportsScreen from '../screens/passenger/MyReportsScreen';
 import ProfileScreen   from '../screens/passenger/ProfileScreen';
-import { COLORS, ROLE , FONTS, IS_DARK, SHADOW, themed } from '../theme';
+import { COLORS, ROLE, IS_DARK, SOFT, themed } from '../theme';
 import Icon from '../components/Icon';
 
 const Tab = createBottomTabNavigator();
@@ -14,14 +14,25 @@ const T   = ROLE.passenger;
 function TabIcon({ icon, focused, color }) {
   return (
     <View style={[tabStyles.iconWrap, focused && tabStyles.iconOn]}>
-      <Icon name={focused ? icon : `${icon}-outline`} size={22} color={color} />
+      <Icon name={focused ? icon : `${icon}-outline`} size={21} color={color} />
+    </View>
+  );
+}
+
+// Soft UI: the bar is a raised pill floating above the page; the open tab is a raised tile
+function TabBackground() {
+  return (
+    <View style={tabStyles.bg} pointerEvents="none">
+      <View style={tabStyles.pill} />
     </View>
   );
 }
 
 const tabStyles = themed(() => ({
-  iconWrap: { width: 52, height: 32, justifyContent: 'center', alignItems: 'center', borderRadius: 16 },
-  iconOn:   { backgroundColor: IS_DARK ? 'rgba(198,242,78,0.16)' : 'rgba(47,111,90,0.12)' },
+  iconWrap: { width: 46, height: 36, justifyContent: 'center', alignItems: 'center', borderRadius: 14 },
+  iconOn:   { backgroundColor: SOFT.card, boxShadow: SOFT.raisedSm },
+  bg:       { ...StyleSheet.absoluteFillObject, backgroundColor: SOFT.bg },
+  pill:     { position: 'absolute', left: 14, right: 14, top: 6, bottom: 14, borderRadius: 26, backgroundColor: SOFT.card, boxShadow: SOFT.raised },
 }));
 
 export default function PassengerTabs() {
@@ -29,19 +40,20 @@ export default function PassengerTabs() {
     <Tab.Navigator
       screenOptions={{
         headerShown: false,
-        // Clean light bar; the open tab gets a soft green pill
         tabBarStyle: {
-          backgroundColor:  COLORS.cardBg,
-          borderTopColor:   COLORS.border,
-          borderTopWidth:   1,
-          height:           76,
-          paddingBottom:    12,
-          paddingTop:       8,
-          ...SHADOW.md,
+          backgroundColor: SOFT.bg,
+          borderTopWidth:  0,
+          elevation:       0,
+          height:          100,
+          paddingTop:      14,
+          paddingBottom:   24,
+          paddingHorizontal: 18,
         },
+        tabBarBackground: () => <TabBackground />,
+        tabBarIconStyle:  { width: 46, height: 36 },
         tabBarActiveTintColor:   IS_DARK ? COLORS.alert : COLORS.primary,
         tabBarInactiveTintColor: COLORS.textSecondary,
-        tabBarLabelStyle:        { fontSize: 12, fontFamily: 'Outfit_SemiBold', fontWeight: '700', letterSpacing: 0.3 },
+        tabBarLabelStyle:        { fontSize: 11.5, fontFamily: 'Outfit_SemiBold', fontWeight: '700', marginTop: 4 },
       }}
     >
       <Tab.Screen

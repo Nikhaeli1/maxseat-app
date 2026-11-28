@@ -1,11 +1,10 @@
 import React, { useMemo, useRef } from 'react';
 import {
-  View, Text, FlatList, StyleSheet, StatusBar,
+  View, Text, FlatList, StatusBar,
   RefreshControl, TouchableOpacity,
 } from 'react-native';
 import { useScrollToTop, useNavigation } from '@react-navigation/native';
 import { fetchMyComplaints } from '../../api/apiService';
-import { useAuth } from '../../context/AuthContext';
 import Logo from '../../components/Logo';
 import { GradientFill } from '../../components/Gradient';
 import AnimatedListItem from '../../components/AnimatedListItem';
@@ -14,31 +13,28 @@ import ErrorBanner from '../../components/ErrorBanner';
 import LiveStamp from '../../components/LiveStamp';
 import useLiveData from '../../hooks/useLiveData';
 import Icon from '../../components/Icon';
-import { COLORS, ROLE, SHADOW, RADIUS , FONTS, themed, byMode } from '../../theme';
+import { COLORS, ROLE, SHADOW, RADIUS, SOFT, themed, byMode } from '../../theme';
 
 const T = ROLE.passenger;
 
 const TYPE_CONFIG = byMode(() => ({
-  overload: { icon: 'people-outline', label: 'Passenger Overloading', color: COLORS.danger,  bg: COLORS.dangerLight },
-  thermal:  { icon: 'thermometer-outline', label: 'Elevated Temperature',  color: COLORS.warning, bg: COLORS.warningBg },
-  other:    { icon: 'alert-circle-outline', label: 'Other Violation',       color: COLORS.textSecondary, bg: COLORS.pageBg },
+  overload: { icon: 'bus-outline',          label: 'Passenger Overloading', color: T.primary,            bg: SOFT.card },
+  thermal:  { icon: 'thermometer-outline',  label: 'Elevated Temperature',  color: COLORS.warning,       bg: SOFT.card },
+  other:    { icon: 'alert-circle-outline', label: 'Other Violation',       color: COLORS.textSecondary, bg: SOFT.card },
 }));
 
-// open = sent, waiting for LTFRB. reviewed = LTFRB is looking into it. resolved = action taken.
 const STATUS_CONFIG = byMode(() => ({
-  open:     { color: T.accent,        bg: T.primaryLight,     icon: 'paper-plane-outline',      label: 'Sent' },
-  reviewed: { color: COLORS.warning,  bg: COLORS.warningBg,   icon: 'search-outline',           label: 'Under review' },
-  resolved: { color: COLORS.success,  bg: COLORS.successBg,   icon: 'checkmark-circle-outline', label: 'Resolved' },
-  closed:   { color: COLORS.success,  bg: COLORS.successBg,   icon: 'checkmark-circle-outline', label: 'Resolved' },
+  reviewed: { color: COLORS.warning, bg: COLORS.warningBg, icon: 'search-outline',           label: 'Under review' },
+  resolved: { color: COLORS.success, bg: COLORS.successBg, icon: 'checkmark-circle-outline', label: 'Resolved' },
+  closed:   { color: COLORS.success, bg: COLORS.successBg, icon: 'checkmark-circle-outline', label: 'Resolved' },
 }));
+
 const isDone = (c) => c.status === 'resolved' || c.status === 'closed';
 const when = (iso) => (iso ? iso.replace('T', ' ').slice(0, 16) : '—');
 
 export default function MyReportsScreen() {
-  const { user }   = useAuth();
   const navigation = useNavigation();
 
-  // Refreshes on focus (so a new report shows right away) and every 30 s
   const live       = useLiveData(fetchMyComplaints, { interval: 30000 });
   const complaints = useMemo(() => live.data?.complaints || [], [live.data]);
   const loading    = live.loading;
@@ -51,41 +47,48 @@ export default function MyReportsScreen() {
 
   const renderItem = ({ item }) => {
     const tc = TYPE_CONFIG[item.complaint] || TYPE_CONFIG.other;
-    const sc = STATUS_CONFIG[item.status]  || STATUS_CONFIG.open;
+    const sc = STATUS_CONFIG[item.status] || null;
+
+    // 3-tile neumorphic grid matching PuvDetailScreen (no Sent)
+    const tiles = [
+      { icon: 'bus-outline',         label: 'Plate', value: item.plate || '—' },
+      { icon: 'people-outline',      label: 'Pax',   value: item.passengers != null ? `${item.passengers}/${item.capacity}` : '—' },
+      { icon: 'thermometer-outline', label: 'Temp',  value: item.temp != null ? `${item.temp}°C` : '—' },
+    ];
+
     return (
       <View style={styles.card}>
         <View style={styles.cardHeader}>
-          <View style={[styles.typeIcon, { backgroundColor: tc.bg }]}>
+          <View style={styles.typeIcon}>
             <Icon name={tc.icon} size={22} color={tc.color} />
           </View>
           <View style={{ flex: 1 }}>
             <Text style={styles.typeName}>{tc.label}</Text>
             <Text style={styles.serial}>{item.serial}</Text>
           </View>
-          <View style={[styles.statusBadge, { backgroundColor: sc.bg }]}>
-            <Icon name={sc.icon} size={13} color={sc.color} />
-            <Text style={[styles.statusText, { color: sc.color }]}>{sc.label}</Text>
-          </View>
+          {sc && (
+            <View style={[styles.statusBadge, { backgroundColor: sc.bg }]}>
+              <Icon name={sc.icon} size={13} color={sc.color} />
+              <Text style={[styles.statusText, { color: sc.color }]}>{sc.label}</Text>
+            </View>
+          )}
         </View>
 
-        <View style={styles.divider} />
-
-        <View style={styles.infoGrid}>
-          {[
-            ['Plate', item.plate],
-            ['Sent',  when(item.timestamp)],
-            ['Pax',   item.passengers != null ? `${item.passengers}/${item.capacity}` : '—'],
-            ['Temp',  item.temp != null ? `${item.temp}°C` : '—'],
-          ].map(([label, value]) => (
-            <View key={label} style={styles.infoItem}>
-              <Text style={styles.infoLabel}>{label}</Text>
-              <Text style={styles.infoValue}>{value}</Text>
+        {/* 3-column soft tiles matching Driver / Location / Speed */}
+        <View style={styles.tileRow}>
+          {tiles.map(({ icon, label, value }) => (
+            <View key={label} style={styles.tile}>
+              <View style={styles.tileIconWrap}>
+                <Icon name={icon} size={18} color={T.primary} />
+              </View>
+              <Text style={styles.tileLabel}>{label}</Text>
+              <Text style={styles.tileValue} numberOfLines={1}>{value}</Text>
             </View>
           ))}
         </View>
 
         {item.description ? (
-          <View style={[styles.descBox, { backgroundColor: T.primaryLight }]}>
+          <View style={styles.descBox}>
             <Text style={[styles.descText, { color: T.primaryDark }]}>"{item.description}"</Text>
           </View>
         ) : null}
@@ -172,50 +175,47 @@ export default function MyReportsScreen() {
 }
 
 const styles = themed(() => ({
-  root: { flex: 1, backgroundColor: COLORS.pageBg },
+  root: { flex: 1, backgroundColor: SOFT.bg },
 
   header: { backgroundColor: COLORS.dark, overflow: 'hidden', paddingTop: 52, paddingBottom: 46, paddingHorizontal: 20, borderBottomLeftRadius: RADIUS.xl, borderBottomRightRadius: RADIUS.xl },
-  passengerPill: { backgroundColor: 'rgba(47,111,90,0.1)', borderRadius: RADIUS.badge, paddingHorizontal: 10, paddingVertical: 4, borderWidth: 1, borderColor: 'rgba(47,111,90,0.25)', alignSelf: 'flex-start', marginBottom: 8 },
-  passengerPillText: { fontSize: 12, fontFamily: 'Outfit_ExtraBold', fontWeight: '800', color: T.accent, letterSpacing: 0.5 },
-  title: { fontSize: 26, lineHeight: 32, fontFamily: 'Outfit_ExtraBold', fontWeight: '900', color: '#FFFFFF', letterSpacing: -0.4 },
-  sub:   { fontSize: 14.5, color: 'rgba(255,255,255,0.82)', fontFamily: 'Outfit_SemiBold', fontWeight: '600', marginTop: 3 },
+  title:  { fontSize: 26, lineHeight: 32, fontFamily: 'Outfit_ExtraBold', fontWeight: '900', color: '#FFFFFF', letterSpacing: -0.4 },
+  sub:    { fontSize: 14.5, color: 'rgba(255,255,255,0.82)', fontFamily: 'Outfit_SemiBold', fontWeight: '600', marginTop: 3 },
 
-  // Floats over the bottom of the gradient header
-  statRow:       { backgroundColor: COLORS.cardBg, flexDirection: 'row', marginHorizontal: 16, marginTop: -30, marginBottom: 6, borderRadius: RADIUS.lg, borderWidth: 1, borderColor: COLORS.border, ...SHADOW.md },
+  statRow:       { backgroundColor: SOFT.card, flexDirection: 'row', marginHorizontal: 16, marginTop: -30, marginBottom: 6, borderRadius: RADIUS.lg, boxShadow: SOFT.raised },
   statCard:      { flex: 1, paddingVertical: 14, alignItems: 'center' },
   statCardBorder:{ borderLeftWidth: 1, borderLeftColor: COLORS.border },
   statValue:     { fontSize: 24, fontFamily: 'Outfit_ExtraBold', fontWeight: '900', color: COLORS.textPrimary },
   statLabel:     { fontSize: 12, color: COLORS.textSecondary, fontFamily: 'Outfit_SemiBold', fontWeight: '700', marginTop: 2 },
 
-  centered:    { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 32 },
-  loadingText: { marginTop: 12, fontFamily: 'Outfit_SemiBold', fontWeight: '600' },
-  emptyIcon:   { marginBottom: 12 },
-  emptyTitle:  { fontSize: 18, fontFamily: 'Outfit_ExtraBold', fontWeight: '800', color: COLORS.textPrimary, marginBottom: 6 },
-  emptySub:    { fontSize: 14.5, color: COLORS.textSecondary, textAlign: 'center', lineHeight: 20, marginBottom: 18 },
+  centered:     { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 32 },
+  emptyIcon:    { marginBottom: 12 },
+  emptyTitle:   { fontSize: 18, fontFamily: 'Outfit_ExtraBold', fontWeight: '800', color: COLORS.textPrimary, marginBottom: 6 },
+  emptySub:     { fontSize: 14.5, color: COLORS.textSecondary, textAlign: 'center', lineHeight: 20, marginBottom: 18 },
   emptyBtn:     { borderRadius: RADIUS.md, paddingHorizontal: 24, paddingVertical: 10 },
   emptyBtnText: { color: '#fff', fontFamily: 'Outfit_SemiBold', fontWeight: '700', fontSize: 15.5 },
 
   list:       { padding: 16 },
   listHeader: { fontSize: 15.5, fontFamily: 'Outfit_ExtraBold', fontWeight: '800', color: COLORS.textPrimary, marginBottom: 12 },
 
-  card:       { backgroundColor: COLORS.cardBg, borderRadius: RADIUS.lg, padding: 16, marginBottom: 12, borderWidth: 1, borderColor: COLORS.border, ...SHADOW.card },
-  cardHeader: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 12 },
-  typeIcon:   { width: 46, height: 46, borderRadius: RADIUS.md, justifyContent: 'center', alignItems: 'center' },
-  typeName:   { fontSize: 14.5, fontFamily: 'Outfit_ExtraBold', fontWeight: '800', color: COLORS.textPrimary },
-  serial:     { fontSize: 12.5, color: COLORS.textMuted, fontFamily: 'Outfit_SemiBold', fontWeight: '600', marginTop: 2 },
+  card:       { backgroundColor: SOFT.card, borderRadius: 22, padding: 16, marginBottom: 16, boxShadow: SOFT.raised },
+  cardHeader: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 14 },
+  typeIcon:   { width: 46, height: 46, borderRadius: 15, backgroundColor: SOFT.card, boxShadow: SOFT.raisedXs, justifyContent: 'center', alignItems: 'center' },
+  typeName:   { fontSize: 15.5, fontFamily: 'Outfit_ExtraBold', fontWeight: '800', color: COLORS.textPrimary },
+  serial:     { fontSize: 12.5, color: SOFT.muted, fontFamily: 'Outfit_SemiBold', fontWeight: '600', marginTop: 2 },
   statusBadge:{ borderRadius: RADIUS.badge, paddingHorizontal: 10, paddingVertical: 4, flexDirection: 'row', alignItems: 'center', gap: 4 },
   statusText: { fontSize: 12, fontFamily: 'Outfit_ExtraBold', fontWeight: '800' },
-  divider:    { height: 1, backgroundColor: COLORS.borderLight, marginBottom: 12 },
 
-  infoGrid:  { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  infoItem:  { width: '47%', backgroundColor: COLORS.pageBg, borderRadius: RADIUS.sm, padding: 10, borderWidth: 1, borderColor: COLORS.border },
-  infoLabel: { fontSize: 11, fontFamily: 'Outfit_SemiBold', fontWeight: '700', color: COLORS.textMuted, marginBottom: 3 },
-  infoValue: { fontSize: 14.5, fontFamily: 'Outfit_ExtraBold', fontWeight: '800', color: COLORS.textPrimary },
+  // 3-column soft tiles matching PuvDetailScreen
+  tileRow:      { flexDirection: 'row', gap: 10 },
+  tile:         { flex: 1, backgroundColor: SOFT.card, borderRadius: 18, paddingVertical: 14, paddingHorizontal: 8, alignItems: 'center', boxShadow: SOFT.raisedSm },
+  tileIconWrap: { width: 36, height: 36, borderRadius: 12, backgroundColor: SOFT.card, boxShadow: SOFT.raisedXs, justifyContent: 'center', alignItems: 'center', marginBottom: 8 },
+  tileLabel:    { fontSize: 12, fontFamily: 'Outfit_SemiBold', fontWeight: '600', color: SOFT.muted, marginBottom: 3 },
+  tileValue:    { fontSize: 14.5, fontFamily: 'Outfit_ExtraBold', fontWeight: '800', color: COLORS.textPrimary, textAlign: 'center' },
 
-  descBox:  { marginTop: 10, borderRadius: RADIUS.sm, padding: 10 },
-  descText: { fontSize: 13.5, fontStyle: 'italic', lineHeight: 17 },
+  descBox:  { marginTop: 12, borderRadius: 14, padding: 12, backgroundColor: T.primaryLight },
+  descText: { fontSize: 13.5, fontStyle: 'italic', lineHeight: 18 },
 
-  updateBox:  { marginTop: 10, borderRadius: RADIUS.sm, padding: 10, borderWidth: 1, borderColor: COLORS.border, backgroundColor: COLORS.pageBg },
+  updateBox:  { marginTop: 12, borderRadius: 14, padding: 12, backgroundColor: SOFT.bg },
   updateHead: { fontSize: 12.5, fontFamily: 'Outfit_ExtraBold', fontWeight: '800', color: COLORS.textPrimary },
   updateNote: { fontSize: 13.5, lineHeight: 19, color: COLORS.textSecondary, marginTop: 4 },
   actionLabel:{ fontSize: 11, fontFamily: 'Outfit_ExtraBold', fontWeight: '800', color: COLORS.textMuted, textTransform: 'uppercase', letterSpacing: 0.6, marginTop: 8 },

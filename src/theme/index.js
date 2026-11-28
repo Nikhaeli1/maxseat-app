@@ -110,6 +110,11 @@ export const ROLE   = { passenger: {}, enforcer: {} };
 export const SHADOW = {};
 // Gradient color pairs, used with <Gradient name="brand" /> (components/Gradient.js)
 export const GRADIENT = {};
+// Soft UI ("neumorphism"): raised and pressed-in surfaces made with two shadows,
+// one dark (bottom right) and one light (top left). Used through components/Soft.js.
+export const SOFT = {};
+// Seat status colors, as [light, dark] gradient pairs plus a readable text color.
+export const STATUS = {};
 
 function build() {
   Object.assign(COLORS, IS_DARK ? DARK : LIGHT);
@@ -163,6 +168,34 @@ function build() {
     mint:   IS_DARK ? ['rgba(198,242,78,0.12)', 'rgba(198,242,78,0.03)'] : ['#EFF9E1', '#FFFFFF'],
   });
   SHADOW.header = SHADOW.md;
+
+  // Hero header behind Home and PUV details, and the wave on the walkthrough
+  GRADIENT.hero = IS_DARK ? ['#0E1F18', '#163628', '#1F4A38'] : ['#0B2E1F', '#134531', '#1E5B3C'];
+  GRADIENT.wave = IS_DARK ? ['#2F7E5E', '#1C513E', '#0E2A20'] : ['#3FA57A', '#22694D', '#0F3527'];
+
+  const dark  = IS_DARK ? 'rgba(0,0,0,0.55)'        : 'rgba(150,168,158,0.45)';
+  const light = IS_DARK ? 'rgba(255,255,255,0.045)' : 'rgba(255,255,255,0.95)';
+  const lift  = (d, b) => `${d}px ${d}px ${b}px ${dark}, -${d}px -${d}px ${b}px ${light}`;
+  Object.assign(SOFT, {
+    bg:       IS_DARK ? '#161A18' : '#ECF0EE',   // page
+    card:     IS_DARK ? '#1C211E' : '#F4F7F5',   // raised surfaces
+    track:    IS_DARK ? '#2A302C' : '#DCE4DF',   // empty part of a bar or ring
+    muted:    IS_DARK ? '#9AA79F' : '#6B7A72',
+    raised:   lift(8, 18),
+    raisedSm: lift(4, 10),
+    raisedXs: lift(3, 6),
+    inset:    `inset 3px 3px 6px ${dark}, inset -3px -3px 6px ${light}`,
+    knob:     IS_DARK ? '2px 2px 6px rgba(0,0,0,0.6)' : '2px 2px 6px rgba(120,140,130,0.45)',
+  });
+
+  const pair = (from, to) => ({ from, to, text: IS_DARK ? from : to });
+  Object.assign(STATUS, {
+    free: pair('#3FA57A', '#1E5B3C'),
+    near: pair('#F5B83D', '#E07B1A'),
+    full: pair('#F0646A', '#C9182B'),
+    over: pair('#F0646A', '#C9182B'),
+  });
+  STATUS.free.text = IS_DARK ? '#6CCB9C' : '#1E5B3C';
 }
 build();
 
