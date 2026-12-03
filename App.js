@@ -84,7 +84,7 @@ function RootNavigator() {
             />
           </>
         ) : needsConfirm(user) ? (
-          // ── Confirm mobile number / email (text us, email link) ─────────────
+          // ── Confirm mobile number / email (code by text, email link) ────────
           <>
             <Stack.Screen
               name="Confirm"
