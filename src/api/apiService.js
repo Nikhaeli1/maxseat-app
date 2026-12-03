@@ -169,19 +169,12 @@ export const sendContactOtp = (data) =>
 export const verifyContactOtp = (data) =>
   api.post('/api/passenger/verify-otp', data).then(r => r.data);
 
-// ─── ACCOUNT CONFIRMATION (text us / email link) ─────────────────────────────
-// Mobile number: the person texts "MAXSEAT 123456" to our phone (confirmTextIn gives the code
-// and number). Email: we email a link. confirmStatus is checked every few seconds so the app
-// moves on by itself. confirmSend + confirmCode are the backup: we send a code, they type it.
+// ─── ACCOUNT CONFIRMATION (code by text / email link) ────────────────────────
+// Mobile number: confirmSend('mobile') texts a 6-digit code to their phone, confirmCode checks
+// what they type. Email: confirmSend('email') emails a link + code. confirmStatus is checked
+// every few seconds so the app moves on by itself when the email link is tapped.
 export const confirmStatus = () =>
   api.get('/api/confirm/status').then(r => r.data);
-
-export const confirmTextIn = (target) =>
-  api.post('/api/confirm/textin', target ? { target } : {}).then(r => r.data);
-
-// Test mode only (our phone isn't set up yet): acts as if the text was sent
-export const confirmTextInTest = () =>
-  api.post('/api/confirm/textin/test', {}).then(r => r.data);
 
 export const confirmSend = (channel, target) =>
   api.post('/api/confirm/send', target ? { channel, target } : { channel }).then(r => r.data);
