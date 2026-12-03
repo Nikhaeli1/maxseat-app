@@ -1,52 +1,110 @@
-import React, { useRef, useEffect, useState } from 'react';
+import React, { useRef, useEffect, useState, useMemo } from 'react';
 import {
   View, Text, TextInput, TouchableOpacity, ScrollView,
-  StyleSheet, StatusBar, ActivityIndicator, Animated,
-  Platform,
+  StatusBar, Animated, KeyboardAvoidingView, Platform,
 } from 'react-native';
 import { useAuth } from '../context/AuthContext';
 import { friendlyError } from '../api/errors';
+import { useThemeMode } from '../context/ThemeContext';
 import Logo from '../components/Logo';
-import { COLORS, SHADOW, RADIUS, TYPE, IS_DARK, themed } from '../theme';
+import Icon from '../components/Icon';
+import { COLORS, RADIUS, FONTS, SOFT, themed } from '../theme';
 import { Field, Button } from '../components/ui';
-import { GradientFill } from '../components/Gradient';
-import useKeyboardScroll from '../hooks/useKeyboardScroll';
+import useKeyboardScroll, { fieldFocused } from '../hooks/useKeyboardScroll';
+
+function isDummyMobile(raw) {
+  const digits = String(raw || '').replace(/\D/g, '');
+  const local10 = digits.startsWith('63') ? digits.slice(2, 12)
+    : digits.startsWith('0') ? digits.slice(1, 11)
+    : digits.slice(0, 10);
+  return /^(\d)\1{9}$/.test(local10) || local10 === '9123456789' || local10 === '9876543210';
+}
+
+function evaluatePassword(pw) {
+  return {
+    minLen:  pw.length >= 8,
+    upper:   /[A-Z]/.test(pw),
+    lower:   /[a-z]/.test(pw),
+    number:  /\d/.test(pw),
+    special: /[^A-Za-z0-9]/.test(pw),
+  };
+}
 
 export default function RegisterScreen({ navigation }) {
-  const kb = useKeyboardScroll();          // keeps the box you type in above the keyboard
+  const kb = useKeyboardScroll();
   const { register } = useAuth();
+  const { dark } = useThemeMode();
 
-  const [form,    setForm]    = useState({ full_name: '', username: '', mobile: '', password: '', confirm: '' });
-  const [loading, setLoading] = useState(false);
-  const [error,   setError]   = useState('');
-  const [showPw,  setShowPw]  = useState(false);
+  const [form, setForm] = useState({
+    first_name: '',
+    last_name:  '',
+    username:   '',
+    mobile:     '',
+    password:   '',
+    confirm:    '',
+  });
+  const [loading,    setLoading]    = useState(false);
+  const [error,      setError]      = useState('');
+  const [showPw,     setShowPw]     = useState(false);
+  const [showConf,   setShowConf]   = useState(false);
+  const [focusField, setFocusField] = useState(null);
+
+  const scrollRef = useRef(null);
+  const fieldYMap = useRef({});
+  const inputs    = useRef({});
 
   const fadeAnim  = useRef(new Animated.Value(0)).current;
   const slideAnim = useRef(new Animated.Value(24)).current;
 
   useEffect(() => {
     Animated.parallel([
-      // JS-driven: typing re-renders this screen, and on the new Android
-      // architecture a native-driven opacity can be reset to 0 by a re-render.
       Animated.timing(fadeAnim,  { toValue: 1, duration: 350, useNativeDriver: false }),
       Animated.spring(slideAnim, { toValue: 0, tension: 80, friction: 10, useNativeDriver: false }),
     ]).start();
-    const t = setTimeout(() => { fadeAnim.setValue(1); slideAnim.setValue(0); }, 1200);   // never leave the form faded
+    const t = setTimeout(() => { fadeAnim.setValue(1); slideAnim.setValue(0); }, 1200);
     return () => clearTimeout(t);
   }, []);
 
-  // "Next" on the keyboard moves to the next box; "Done" on the last one submits
-  const inputs = useRef({});
+  const scrollToField = (key, event) => {
+    setFocusField(key);
+    if (event) fieldFocused(event);
+    const y = fieldYMap.current[key];
+    if (typeof y === 'number' && scrollRef.current) {
+      setTimeout(() => {
+        scrollRef.current?.scrollTo({ y: Math.max(0, y - 40), animated: true });
+      }, 140);
+    }
+  };
 
-  const set = (key) => (val) => { setForm(f => ({ ...f, [key]: val })); if (error) setError(''); };
+  const set = (key) => (val) => {
+    setForm((f) => ({ ...f, [key]: val }));
+    if (error) setError('');
+  };
+
+  const pwChecks = useMemo(() => evaluatePassword(form.password), [form.password]);
+  const pwStrong = pwChecks.minLen && pwChecks.upper && pwChecks.lower && pwChecks.number && pwChecks.special;
 
   const validate = () => {
-    if (!form.full_name.trim())  return 'Full name is required.';
+    if (!form.first_name.trim()) return 'First name is required.';
+    if (!form.last_name.trim())  return 'Last name is required.';
     if (!form.username.trim())   return 'Username is required.';
-    if (!/^[a-zA-Z0-9_]+$/.test(form.username)) return 'Username: letters, numbers, and underscores only.';
-    if (form.username.trim().length < 3 || form.username.trim().length > 40) return 'Username must be 3 to 40 characters.';
-    if (!form.mobile.trim())     return 'Mobile number is required.';
-    if (form.password.length < 6) return 'Password must be at least 6 characters.';
+    if (!/^[a-zA-Z0-9_]+$/.test(form.username.trim())) {
+      return 'Username can only contain letters, numbers, and underscores.';
+    }
+    if (form.username.trim().length < 3 || form.username.trim().length > 40) {
+      return 'Username must be 3 to 40 characters.';
+    }
+    const digits = form.mobile.replace(/\D/g, '');
+    if (!digits) return 'Mobile number is required.';
+    if (digits.length < 10 || digits.length > 12) {
+      return 'Enter a valid Philippine mobile number (e.g. 09171234567).';
+    }
+    if (isDummyMobile(digits)) return 'Please enter your real mobile number.';
+    if (!pwChecks.minLen)  return 'Password must be at least 8 characters.';
+    if (!pwChecks.upper)   return 'Password must include at least 1 uppercase letter (A–Z).';
+    if (!pwChecks.lower)   return 'Password must include at least 1 lowercase letter (a–z).';
+    if (!pwChecks.number)  return 'Password must include at least 1 number (0–9).';
+    if (!pwChecks.special) return 'Password must include at least 1 special character (e.g. @, #, $, !).';
     if (form.password !== form.confirm) return 'Passwords do not match.';
     return null;
   };
@@ -55,35 +113,54 @@ export default function RegisterScreen({ navigation }) {
     setError('');
     const err = validate();
     if (err) { setError(err); return; }
+
+    const firstName = form.first_name.trim();
+    const lastName  = form.last_name.trim();
+
     setLoading(true);
     try {
       await register({
-        username:  form.username.trim().toLowerCase(),
-        password:  form.password,
-        full_name: form.full_name.trim(),
-        mobile:    form.mobile.trim(),
+        username:   form.username.trim().toLowerCase(),
+        password:   form.password,
+        first_name: firstName,
+        last_name:  lastName,
+        full_name:  `${firstName} ${lastName}`,
+        mobile:     form.mobile.trim(),
       });
     } catch (e) {
-      setError(friendlyError(e, 'Registration failed. Try again.'));
+      const status = e?.response?.status;
+      const serverMsg = String(e?.response?.data?.error || e?.response?.data?.message || '').toLowerCase();
+      if (status === 409 || serverMsg.includes('taken') || serverMsg.includes('exists') || serverMsg.includes('unique')) {
+        setError('That username is already taken. Please choose a unique username.');
+      } else {
+        setError(friendlyError(e, 'Registration failed. Try again.'));
+      }
     } finally {
       setLoading(false);
     }
   };
 
-  const FIELDS = [
-    { key: 'full_name', label: 'Full name',        icon: 'person-outline',      placeholder: 'e.g. Maria Santos',    secure: false, keyboard: 'default'   },
-    { key: 'username',  label: 'Username',         icon: 'at-outline',          placeholder: 'e.g. maria_santos',    secure: false, keyboard: 'default'   },
-    { key: 'mobile',    label: 'Mobile number',    icon: 'call-outline',        placeholder: 'e.g. 09171234567',     secure: false, keyboard: 'phone-pad' },
-    { key: 'password',  label: 'Password',         icon: 'lock-closed-outline', placeholder: 'At least 6 characters', secure: true, keyboard: 'default'  },
-    { key: 'confirm',   label: 'Confirm password', icon: 'lock-closed-outline', placeholder: 'Type it again',        secure: true,  keyboard: 'default'   },
+  const passwordRules = [
+    { ok: pwChecks.minLen,  text: 'At least 8 characters' },
+    { ok: pwChecks.upper,   text: '1 uppercase letter (A–Z)' },
+    { ok: pwChecks.lower,   text: '1 lowercase letter (a–z)' },
+    { ok: pwChecks.number,  text: '1 number (0–9)' },
+    { ok: pwChecks.special, text: '1 special character (!@#$%)' },
   ];
 
   return (
-    <View style={styles.root}>
-      <StatusBar barStyle={COLORS.statusBar} backgroundColor={COLORS.pageBg} />
-      <GradientFill name="page" glow="light" start={{ x: 0, y: 0 }} end={{ x: 0.4, y: 1 }} />
+    <KeyboardAvoidingView
+      style={styles.root}
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : 12}
+    >
+      <StatusBar barStyle={dark ? 'light-content' : 'dark-content'} backgroundColor={dark ? SOFT.bg : '#FFFFFF'} />
+
+      {/* SUBTLE TOP GREEN ACCENT BAR */}
+      <View style={styles.topAccentBar} />
 
       <ScrollView
+        ref={scrollRef}
         {...kb.scrollProps}
         contentContainerStyle={styles.scroll}
         keyboardShouldPersistTaps="handled"
@@ -91,148 +168,359 @@ export default function RegisterScreen({ navigation }) {
       >
         <Animated.View style={{ opacity: fadeAnim, transform: [{ translateY: slideAnim }] }}>
 
-          {/* Logo */}
+          {/* FULL-SIZE MONOCHROME LOGO */}
           <View style={styles.logoSection}>
-            <Logo size="full" onDark={IS_DARK} />
+            <Logo size="full" monochrome onDark={dark} style={styles.logoImage} />
+            <Text style={styles.tagline}>Real-time PUV seat & safety monitoring</Text>
           </View>
 
-          {/* Card */}
+          {/* FORM CARD */}
           <View style={styles.card}>
+            <Text style={styles.cardTitle}>Create your account</Text>
 
-            {/* Passenger badge */}
-            <View style={styles.badge}>
-              <View style={styles.badgeDot} />
-              <Text style={styles.badgeText}>Passenger account</Text>
+            {/* FIRST NAME */}
+            <View onLayout={(e) => { fieldYMap.current.first_name = e.nativeEvent.layout.y; }}>
+              <Field
+                ref={(r) => { inputs.current.first_name = r; }}
+                label="First name"
+                icon="person-outline"
+                placeholder="e.g. Maria"
+                value={form.first_name}
+                onChangeText={set('first_name')}
+                autoCapitalize="words"
+                autoCorrect={false}
+                maxLength={40}
+                returnKeyType="next"
+                blurOnSubmit={false}
+                onFocus={(e) => scrollToField('first_name', e)}
+                onSubmitEditing={() => inputs.current.last_name?.focus()}
+              />
             </View>
 
-            <Text style={styles.cardTitle}>Create your account</Text>
-            <Text style={styles.cardSub}>It's free. See how full each jeep is before it arrives.</Text>
-
-            {/* Fields */}
-            {FIELDS.map(({ key, label, icon, placeholder, secure, keyboard }, i) => (
+            {/* LAST NAME */}
+            <View onLayout={(e) => { fieldYMap.current.last_name = e.nativeEvent.layout.y; }}>
               <Field
-                key={key}
-                ref={(r) => { inputs.current[key] = r; }}
-                label={label}
-                icon={icon}
-                secure={secure}
-                value={form[key]}
-                returnKeyType={i < FIELDS.length - 1 ? 'next' : 'done'}
-                blurOnSubmit={i === FIELDS.length - 1}
-                onSubmitEditing={() => {
-                  const next = FIELDS[i + 1];
-                  if (next) inputs.current[next.key]?.focus();
-                  else handleRegister();
-                }}
-                maxLength={key === 'mobile' ? 13 : 60}
-                onChangeText={set(key)}
-                placeholder={placeholder}
-                keyboardType={keyboard}
-                autoCapitalize={key === 'full_name' ? 'words' : 'none'}
+                ref={(r) => { inputs.current.last_name = r; }}
+                label="Last name"
+                icon="person-outline"
+                placeholder="e.g. Santos"
+                value={form.last_name}
+                onChangeText={set('last_name')}
+                autoCapitalize="words"
                 autoCorrect={false}
-                hint={key === 'confirm' && form.confirm
-                  ? (form.confirm === form.password ? 'Passwords match' : "Passwords don't match yet")
-                  : undefined}
+                maxLength={40}
+                returnKeyType="next"
+                blurOnSubmit={false}
+                onFocus={(e) => scrollToField('last_name', e)}
+                onSubmitEditing={() => inputs.current.username?.focus()}
               />
-            ))}
+            </View>
 
-            {/* Error */}
+            {/* UNIQUE USERNAME */}
+            <View onLayout={(e) => { fieldYMap.current.username = e.nativeEvent.layout.y; }}>
+              <Field
+                ref={(r) => { inputs.current.username = r; }}
+                label="Username"
+                icon="at-outline"
+                placeholder="e.g. maria_santos"
+                value={form.username}
+                onChangeText={set('username')}
+                autoCapitalize="none"
+                autoCorrect={false}
+                maxLength={40}
+                returnKeyType="next"
+                blurOnSubmit={false}
+                hint="Must be unique · letters, numbers, and underscores only"
+                onFocus={(e) => scrollToField('username', e)}
+                onSubmitEditing={() => inputs.current.mobile?.focus()}
+              />
+            </View>
+
+            {/* MOBILE NUMBER */}
+            <View onLayout={(e) => { fieldYMap.current.mobile = e.nativeEvent.layout.y; }}>
+              <Field
+                ref={(r) => { inputs.current.mobile = r; }}
+                label="Mobile number"
+                icon="call-outline"
+                placeholder="e.g. 09171234567"
+                value={form.mobile}
+                onChangeText={set('mobile')}
+                keyboardType="phone-pad"
+                maxLength={13}
+                returnKeyType="next"
+                blurOnSubmit={false}
+                onFocus={(e) => scrollToField('mobile', e)}
+                onSubmitEditing={() => inputs.current.password?.focus()}
+              />
+            </View>
+
+            {/* PASSWORD + CYBERSECURITY CHECKLIST */}
+            <View
+              style={styles.fieldGroup}
+              onLayout={(e) => { fieldYMap.current.password = e.nativeEvent.layout.y; }}
+            >
+              <Text style={styles.fieldLabel}>PASSWORD</Text>
+              <View style={[styles.pwdWrap, focusField === 'password' && styles.pwdWrapFocused]}>
+                <Icon
+                  name="lock-closed-outline"
+                  size={18}
+                  color={focusField === 'password' ? COLORS.primary : SOFT.muted}
+                  style={{ marginRight: 10 }}
+                />
+                <TextInput
+                  ref={(r) => { inputs.current.password = r; }}
+                  style={styles.pwdInput}
+                  placeholder="Min. 8 chars, A–Z, 0–9 & symbol"
+                  placeholderTextColor={SOFT.muted}
+                  value={form.password}
+                  onChangeText={set('password')}
+                  secureTextEntry={!showPw}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  textContentType="newPassword"
+                  returnKeyType="next"
+                  blurOnSubmit={false}
+                  onFocus={(e) => scrollToField('password', e)}
+                  onBlur={() => setFocusField(null)}
+                  onSubmitEditing={() => inputs.current.confirm?.focus()}
+                />
+                <TouchableOpacity
+                  onPress={() => setShowPw((v) => !v)}
+                  hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                  accessibilityRole="button"
+                  accessibilityLabel={showPw ? 'Hide password' : 'Show password'}
+                >
+                  <Icon
+                    name={showPw ? 'eye-outline' : 'eye-off-outline'}
+                    size={19}
+                    color={SOFT.muted}
+                  />
+                </TouchableOpacity>
+              </View>
+
+              {/* LIVE PASSWORD STRENGTH RULES */}
+              {(focusField === 'password' || form.password.length > 0) && (
+                <View style={styles.rulesBox}>
+                  {passwordRules.map((rule) => (
+                    <View key={rule.text} style={styles.ruleRow}>
+                      <Icon
+                        name={rule.ok ? 'checkmark-circle' : 'ellipse-outline'}
+                        size={14}
+                        color={rule.ok ? COLORS.success : SOFT.muted}
+                      />
+                      <Text style={[styles.ruleText, rule.ok && styles.ruleTextOk]}>
+                        {rule.text}
+                      </Text>
+                    </View>
+                  ))}
+                </View>
+              )}
+            </View>
+
+            {/* CONFIRM PASSWORD */}
+            <View
+              style={styles.fieldGroup}
+              onLayout={(e) => { fieldYMap.current.confirm = e.nativeEvent.layout.y; }}
+            >
+              <Text style={styles.fieldLabel}>CONFIRM PASSWORD</Text>
+              <View style={[styles.pwdWrap, focusField === 'confirm' && styles.pwdWrapFocused]}>
+                <Icon
+                  name="lock-closed-outline"
+                  size={18}
+                  color={focusField === 'confirm' ? COLORS.primary : SOFT.muted}
+                  style={{ marginRight: 10 }}
+                />
+                <TextInput
+                  ref={(r) => { inputs.current.confirm = r; }}
+                  style={styles.pwdInput}
+                  placeholder="Type it again"
+                  placeholderTextColor={SOFT.muted}
+                  value={form.confirm}
+                  onChangeText={set('confirm')}
+                  secureTextEntry={!showConf}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  textContentType="newPassword"
+                  returnKeyType="done"
+                  onFocus={(e) => scrollToField('confirm', e)}
+                  onBlur={() => setFocusField(null)}
+                  onSubmitEditing={handleRegister}
+                />
+                <TouchableOpacity
+                  onPress={() => setShowConf((v) => !v)}
+                  hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                  accessibilityRole="button"
+                  accessibilityLabel={showConf ? 'Hide password' : 'Show password'}
+                >
+                  <Icon
+                    name={showConf ? 'eye-outline' : 'eye-off-outline'}
+                    size={19}
+                    color={SOFT.muted}
+                  />
+                </TouchableOpacity>
+              </View>
+              {form.confirm.length > 0 && (
+                <Text style={[styles.matchHint, form.confirm === form.password && pwStrong && { color: COLORS.success }]}>
+                  {form.confirm === form.password ? 'Passwords match' : "Passwords don't match yet"}
+                </Text>
+              )}
+            </View>
+
+            {/* ERROR */}
             {!!error && (
               <View style={styles.errorBox}>
+                <Icon name="alert-circle" size={18} color={COLORS.danger} style={{ marginTop: 1 }} />
                 <Text style={styles.errorText}>{error}</Text>
               </View>
             )}
 
-            {/* Submit */}
-            <Button label="Create account" icon="checkmark" onPress={handleRegister} loading={loading} style={{ marginTop: 4, marginBottom: 20 }} />
+            {/* SUBMIT */}
+            <Button
+              label="Create account"
+              icon="checkmark"
+              onPress={handleRegister}
+              loading={loading}
+              style={{ marginTop: 6 }}
+            />
+          </View>
 
-            {/* Back to login */}
-            <View style={styles.loginRow}>
-              <Text style={styles.loginText}>Already have an account? </Text>
-              <TouchableOpacity onPress={() => navigation.goBack()} activeOpacity={0.75}>
-                <Text style={styles.loginLink}>Sign in</Text>
-              </TouchableOpacity>
-            </View>
-
+          {/* BACK TO LOGIN CARD */}
+          <View style={styles.loginCard}>
+            <Text style={styles.loginText}>Already have an account?</Text>
+            <TouchableOpacity onPress={() => navigation.goBack()} activeOpacity={0.75}>
+              <Text style={styles.loginLink}>Sign in</Text>
+            </TouchableOpacity>
           </View>
 
         </Animated.View>
-        {/* Room under the form while the keyboard is open, so every box can scroll above it */}
-        <View style={{ height: kb.height }} />
+
+        <View style={{ height: Math.max(kb.height, 120) }} />
       </ScrollView>
-    </View>
+    </KeyboardAvoidingView>
   );
 }
 
-const styles = themed(() => ({
-  root:   { flex: 1, backgroundColor: COLORS.pageBg },
-  scroll: { flexGrow: 1, paddingHorizontal: 24, paddingVertical: 48 },
+const styles = themed((dark) => ({
+  root:         { flex: 1, backgroundColor: dark ? SOFT.bg : '#FFFFFF' },
+  topAccentBar: { height: 4, backgroundColor: COLORS.primary, width: '100%' },
 
-  // Logo
-  logoSection: { alignItems: 'center', marginBottom: 24 },
-  tagline:     { fontSize: 13.5, fontFamily: 'Outfit_SemiBold', fontWeight: '600', color: COLORS.textMuted, marginTop: 8, letterSpacing: 0.4 },
+  scroll: { flexGrow: 1, paddingHorizontal: 20, paddingTop: 42, paddingBottom: 32 },
 
-  // Card — matches web glass-card
+  // LOGO ON WHITE BASE
+  logoSection: { alignItems: 'center', marginBottom: 22 },
+  logoImage:   { marginBottom: 8 },
+  tagline:     { fontSize: 13.5, fontFamily: FONTS.semiBold, fontWeight: '600', color: SOFT.muted },
+
+  // FORM CARD
   card: {
-    backgroundColor: COLORS.cardBg,
-    borderRadius:    RADIUS.xl,
-    padding:         28,
-    marginBottom:    20,
-    borderWidth:     1,
-    borderColor:     COLORS.border,
-    ...SHADOW.md,
+    backgroundColor: dark ? SOFT.card : '#FFFFFF',
+    borderRadius: 24,
+    padding: 22,
+    marginBottom: 16,
+    borderWidth: dark ? 0 : 1,
+    borderColor: '#E6ECE8',
+    boxShadow: SOFT.raised,
   },
 
-  // Passenger badge
-  badge:     { flexDirection: 'row', alignItems: 'center', gap: 7, marginBottom: 14 },
-  badgeDot:  { width: 8, height: 8, borderRadius: 4, backgroundColor: COLORS.primary },
-  badgeText: { fontSize: 15.5, fontFamily: 'Outfit_SemiBold', fontWeight: '700', color: COLORS.accent },
-
-  cardTitle: { ...TYPE.title, color: COLORS.textPrimary, marginBottom: 4 },
-  cardSub:   { ...TYPE.body, color: COLORS.textSecondary, marginBottom: 22 },
-
-  // Fields — matches web input style
-  fieldGroup:  { marginBottom: 16 },
-  fieldLabel:  {
-    fontSize: 12, fontFamily: 'Outfit_SemiBold', fontWeight: '700',
-    
-    color: COLORS.textSecondary, marginBottom: 7,
+  cardTitle: {
+    fontSize: 23,
+    lineHeight: 28,
+    fontFamily: FONTS.extraBold,
+    fontWeight: '800',
+    color: COLORS.textPrimary,
+    letterSpacing: -0.3,
+    marginBottom: 18,
   },
-  inputWrap: {
-    flexDirection: 'row', alignItems: 'center',
-    borderWidth: 1.5, borderColor: COLORS.border, borderRadius: RADIUS.md,
-    backgroundColor: COLORS.inputBg, paddingHorizontal: 14, height: 52,
+
+  // PASSWORD INPUTS
+  fieldGroup: { marginBottom: 16 },
+  fieldLabel: {
+    fontSize: 12,
+    fontFamily: FONTS.semiBold,
+    fontWeight: '700',
+    letterSpacing: 0.7,
+    color: SOFT.muted,
+    marginBottom: 7,
   },
-  input:    { flex: 1, fontSize: 15.5, fontFamily: 'Outfit_Regular', fontWeight: '500', color: COLORS.textPrimary },
-  peekBtn:  { paddingHorizontal: 6, paddingVertical: 4 },
-  peekText: { fontSize: 13.5, fontFamily: 'Outfit_SemiBold', fontWeight: '600', color: COLORS.textSecondary },
-
-  // Error
-  errorBox:  {
-    backgroundColor: COLORS.dangerBg, borderRadius: RADIUS.sm,
-    borderWidth: 1, borderColor: COLORS.dangerBorder,
-    padding: 12, marginBottom: 14,
+  pwdWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderRadius: 16,
+    borderWidth: 1.5,
+    borderColor: COLORS.border,
+    backgroundColor: dark ? SOFT.bg : '#F7FAF8',
+    paddingHorizontal: 14,
+    height: 52,
   },
-  errorText: { fontSize: 14.5, fontFamily: 'Outfit_SemiBold', fontWeight: '600', color: COLORS.textPrimary, lineHeight: 20 },
-
-  // Submit — matches web button: dark → primary on hover
-  submitBtn: {
-    backgroundColor: COLORS.primary,
-    borderRadius:    RADIUS.md,
-    height:          52,
-    justifyContent:  'center',
-    alignItems:      'center',
-    marginTop:       4,
-    marginBottom:    18,
-    ...SHADOW.button,
-    shadowColor:     COLORS.dark,
+  pwdWrapFocused: {
+    borderColor: COLORS.primary,
+    backgroundColor: dark ? SOFT.card : '#FFFFFF',
   },
-  submitBtnText: { color: '#fff', fontSize: 16, fontFamily: 'Outfit_ExtraBold', fontWeight: '800', letterSpacing: 0.3 },
+  pwdInput: {
+    flex: 1,
+    fontSize: 15.5,
+    color: COLORS.textPrimary,
+    fontFamily: FONTS.regular,
+    fontWeight: '500',
+  },
 
-  // Back to login
-  loginRow:  { flexDirection: 'row', justifyContent: 'center', alignItems: 'center' },
-  loginText: { fontSize: 15.5, fontFamily: 'Outfit_Regular', fontWeight: '500', color: COLORS.textSecondary },
-  loginLink: { fontSize: 15.5, fontFamily: 'Outfit_ExtraBold', fontWeight: '800', color: COLORS.accent, paddingVertical: 6 },
+  // PASSWORD RULES CHECKLIST
+  rulesBox: {
+    marginTop: 9,
+    backgroundColor: dark ? SOFT.bg : '#F7FAF8',
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    gap: 5,
+  },
+  ruleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+  },
+  ruleText: {
+    fontSize: 12.5,
+    fontFamily: FONTS.semiBold,
+    fontWeight: '600',
+    color: SOFT.muted,
+  },
+  ruleTextOk: {
+    color: COLORS.success,
+  },
 
-  footer: { textAlign: 'center', color: COLORS.textMuted, fontSize: 12.5, fontFamily: 'Outfit_Regular', fontWeight: '500', marginTop: 8 },
+  matchHint: {
+    fontSize: 12.5,
+    fontFamily: FONTS.semiBold,
+    fontWeight: '600',
+    color: SOFT.muted,
+    marginTop: 6,
+  },
+
+  // ERROR
+  errorBox: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 9,
+    backgroundColor: COLORS.dangerBg,
+    borderRadius: 14,
+    padding: 13,
+    marginBottom: 14,
+  },
+  errorText: { flex: 1, fontSize: 13.5, fontFamily: FONTS.semiBold, fontWeight: '600', color: COLORS.textPrimary, lineHeight: 19 },
+
+  // BACK TO LOGIN CARD
+  loginCard: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: dark ? SOFT.card : '#F7FAF8',
+    borderRadius: 18,
+    paddingVertical: 14,
+    paddingHorizontal: 18,
+    borderWidth: dark ? 0 : 1,
+    borderColor: '#E6ECE8',
+  },
+  loginText: { fontSize: 14.5, fontFamily: FONTS.regular, fontWeight: '500', color: COLORS.textSecondary },
+  loginLink: { fontSize: 14.5, fontFamily: FONTS.extraBold, fontWeight: '800', color: COLORS.primary },
 }));

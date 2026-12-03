@@ -1,7 +1,7 @@
 import React, { useState, useCallback, useEffect, useRef, useMemo } from 'react';
 import {
   View, Text, TextInput, FlatList, TouchableOpacity, ScrollView, Image,
-  RefreshControl, StatusBar, Dimensions, Keyboard, Alert,
+  RefreshControl, StatusBar, Dimensions, Keyboard, Alert, Modal, StyleSheet,
 } from 'react-native';
 import Svg, { Rect } from 'react-native-svg';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -14,7 +14,6 @@ import PressableScale from '../../components/PressableScale';
 import { SoftSlider, TempTag, seatStatus } from '../../components/Soft';
 import SkeletonList from '../../components/Skeleton';
 import ErrorBanner from '../../components/ErrorBanner';
-import LiveStamp from '../../components/LiveStamp';
 import useLiveData from '../../hooks/useLiveData';
 import Icon from '../../components/Icon';
 import { loadState } from '../../utils/load';
@@ -26,16 +25,72 @@ const T = ROLE.passenger;
 const { width: W, height: H } = Dimensions.get('window');
 const DASH_TUTORIAL_KEY = '@maxseat_dash_tutorial_passenger_v2';
 
-// CDO Modern PUJ Operators
+// CDO Modern PUJ Operators & Route Guide Metadata
 const OPERATORS = [
-  { key: 'OROTSCO',    label: 'OROTSCO',      fullName: 'OROTSCO',                                active: true },
-  { key: 'OPOL',       label: 'Opol PUV',     fullName: 'Opol PUV',                               active: false },
-  { key: 'DONSALS',    label: 'Donsals',      fullName: 'Donsals',                                active: false },
-  { key: 'BALULANG',   label: 'Balulang TSC', fullName: 'Balulang Transport Service Cooperative', active: false },
-  { key: 'GOODBUS',    label: 'The Good Bus', fullName: 'The Good Bus Transport',                 active: false },
-  { key: 'PONTRANSCO', label: 'PONTRANSCO',   fullName: 'PONTRANSCO',                             active: false },
-  { key: 'BUKTRAMCO',  label: 'BUKTRAMCO',    fullName: 'BUKTRAMCO',                              active: false },
-  { key: 'TRAFECO',    label: 'TRAFECO',      fullName: 'TRAFECO Transport Service',              active: false },
+  {
+    key: 'OROTSCO',
+    label: 'OROTSCO',
+    fullName: 'Oro Transport Service Cooperative',
+    corridor: 'Bugo – Igpit · National Highway',
+    stops: 'Bugo · Puerto · Gusa · Lapasan · Limketkai · Agora · Carmen · Bulua · Iponan · Opol · Igpit',
+    active: true,
+  },
+  {
+    key: 'OPOL',
+    label: 'Opol PUV',
+    fullName: 'Opol PUV Modern Bus',
+    corridor: 'City Homes Opol – Bulua Terminal',
+    stops: 'City Homes Opol · Opol Poblacion · Barra · Iponan · Bulua Westbound Terminal (transfer hub for downtown CDO)',
+    active: false,
+  },
+  {
+    key: 'DONSALS',
+    label: 'Donsals',
+    fullName: 'Donsals Transport',
+    corridor: 'Tagoloan – Agora / Cogon',
+    stops: 'Tagoloan · Villanueva · Bugo · Puerto · Tablon · Cugman · Gusa · Agora · Cogon',
+    active: false,
+  },
+  {
+    key: 'BALULANG',
+    label: 'Balulang TSC',
+    fullName: 'Balulang Transport Service Cooperative',
+    corridor: 'Balulang – Cogon / Carmen',
+    stops: 'Balulang · Macanhan · Carmen Market · Divisoria · Velez St. · Cogon',
+    active: false,
+  },
+  {
+    key: 'GOODBUS',
+    label: 'The Good Bus',
+    fullName: 'The Good Bus Transport',
+    corridor: 'Puerto – Bulua Terminal',
+    stops: 'Puerto · Gusa · Lapasan · CM Recto Ave · Kauswagan · Bulua Westbound Terminal',
+    active: false,
+  },
+  {
+    key: 'PONTRANSCO',
+    label: 'PONTRANSCO',
+    fullName: 'Pontransco Transport Cooperative',
+    corridor: 'Puerto – Cogon',
+    stops: 'Puerto · Tablon · Agusan · Cugman · Gusa · Lapasan · Puregold · Cogon',
+    active: false,
+  },
+  {
+    key: 'BUKTRAMCO',
+    label: 'BUKTRAMCO',
+    fullName: 'Bukidnon Transport Multi-Purpose Cooperative',
+    corridor: 'Alae / Manolo – Agora Terminal',
+    stops: 'Manolo Fortich · Alae · Puerto · Gusa · Lapasan · Agora Market / Integrated Terminal',
+    active: false,
+  },
+  {
+    key: 'TRAFECO',
+    label: 'TRAFECO',
+    fullName: 'TRAFECO Transport Service',
+    corridor: 'Canitoan – Cogon',
+    stops: 'Canitoan · Pagatpat · Calaanan · Carmen · Divisoria · Cogon',
+    active: false,
+  },
 ];
 
 // Quick filters above the list
@@ -51,10 +106,11 @@ const bucket = loadState;
 export default function HomeScreen({ navigation }) {
   const { user, dashTutorialRequest, clearDashTutorialRequest } = useAuth();
   const { startTutorial, stopTutorial } = useTutorial();
-  const [query,    setQuery]    = useState('');
-  const [filter,   setFilter]   = useState('all');
-  const [operator, setOperator] = useState('OROTSCO');
-  const [greet,    setGreet]    = useState(greeting);
+  const [query,          setQuery]          = useState('');
+  const [filter,         setFilter]         = useState('all');
+  const [operator,       setOperator]       = useState('OROTSCO');
+  const [showRouteGuide, setShowRouteGuide] = useState(false);
+  const [greet,          setGreet]          = useState(greeting);
 
   useEffect(() => {
     const id = setInterval(() => setGreet(greeting()), 60000);
@@ -160,8 +216,8 @@ export default function HomeScreen({ navigation }) {
   const handleOperatorPress = (op) => {
     if (!op.active) {
       Alert.alert(
-        `${op.fullName}`,
-        'Live tracking and routes for this operator will be implemented soon. Currently, only OROTSCO routes are active.',
+        `${op.label} (${op.corridor})`,
+        'Live tracking for this operator will be implemented soon. Tap "Routes" next to Select Operator to view where each operator drives.',
         [{ text: 'Got it' }]
       );
       return;
@@ -208,7 +264,7 @@ export default function HomeScreen({ navigation }) {
       {/* TOP BAR */}
       <View ref={topBarRef} style={styles.topBar}>
         <GradientFill colors={GRADIENT.hero} start={{ x: 0, y: 0 }} end={{ x: 0.6, y: 1 }} />
-        <Svg width={150} height={120} style={styles.skyline} pointerEvents="none">
+        <Svg width={150} height={108} style={styles.skyline} pointerEvents="none">
           {[[0, 38, 16, 70], [18, 16, 20, 92], [40, 48, 14, 60], [56, 0, 22, 108], [80, 30, 16, 78], [98, 12, 18, 96], [118, 44, 20, 64]].map(([x, y, w, h]) => (
             <Rect key={x} x={x} y={y} width={w} height={h} fill="#FFFFFF" opacity={0.06} />
           ))}
@@ -216,9 +272,6 @@ export default function HomeScreen({ navigation }) {
 
         <View style={styles.topRow}>
           <Logo size="header" onDark />
-          <View style={styles.livePill}>
-            <LiveStamp updatedAt={live.updatedAt} busy={live.busy} error={live.error} onDark />
-          </View>
         </View>
 
         <Text style={styles.hello}>{greet}{firstName ? `, ${firstName}` : ''}!</Text>
@@ -256,7 +309,20 @@ export default function HomeScreen({ navigation }) {
 
       {/* OPERATOR SELECTOR (CDO Modern PUJs) */}
       <View style={styles.operatorSection}>
-        <Text style={styles.sectionLabel}>Select Operator</Text>
+        <View style={styles.sectionHeaderRow}>
+          <Text style={styles.sectionLabel}>Select Operator</Text>
+          <TouchableOpacity
+            style={styles.infoHelpBtn}
+            onPress={() => setShowRouteGuide(true)}
+            activeOpacity={0.75}
+            accessibilityRole="button"
+            accessibilityLabel="View operator routes and destinations"
+          >
+            <Icon name="help-circle" size={16} color={T.primary} />
+            <Text style={styles.infoHelpText}>Routes</Text>
+          </TouchableOpacity>
+        </View>
+
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
@@ -294,11 +360,6 @@ export default function HomeScreen({ navigation }) {
                 >
                   {op.label}
                 </Text>
-                {!op.active && (
-                  <View style={styles.soonBadge}>
-                    <Text style={styles.soonText}>SOON</Text>
-                  </View>
-                )}
               </TouchableOpacity>
             );
           })}
@@ -392,6 +453,65 @@ export default function HomeScreen({ navigation }) {
           />
         )}
       </View>
+
+      {/* OPERATOR ROUTE GUIDE MODAL */}
+      <Modal
+        visible={showRouteGuide}
+        animationType="slide"
+        onRequestClose={() => setShowRouteGuide(false)}
+      >
+        <View style={styles.root}>
+          <StatusBar barStyle="light-content" backgroundColor={GRADIENT.hero[0]} />
+
+          {/* CONSISTENT HERO HEADER */}
+          <View style={styles.guideHeader}>
+            <GradientFill colors={GRADIENT.hero} start={{ x: 0, y: 0 }} end={{ x: 0.6, y: 1 }} />
+            <Svg width={150} height={108} style={styles.guideSkyline} pointerEvents="none">
+              {[[0, 38, 16, 70], [18, 16, 20, 92], [40, 48, 14, 60], [56, 0, 22, 108], [80, 30, 16, 78], [98, 12, 18, 96], [118, 44, 20, 64]].map(([x, y, w, h]) => (
+                <Rect key={x} x={x} y={y} width={w} height={h} fill="#FFFFFF" opacity={0.06} />
+              ))}
+            </Svg>
+
+            <View style={styles.guideHeaderTop}>
+              <Logo size="header" onDark />
+              <TouchableOpacity
+                style={styles.guideCloseBtn}
+                onPress={() => setShowRouteGuide(false)}
+                activeOpacity={0.85}
+                accessibilityLabel="Close route guide"
+              >
+                <Icon name="close" size={20} color="#FFFFFF" />
+              </TouchableOpacity>
+            </View>
+
+            <Text style={styles.guideTitle}>Operator Route Guide</Text>
+            <Text style={styles.guideSub}>Where each CDO Modern PUJ operator travels</Text>
+          </View>
+
+          <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.guideList}>
+            {OPERATORS.map((op) => (
+              <View key={op.key} style={styles.guideCard}>
+                <View style={styles.guideTopRow}>
+                  <View style={[styles.guideIconBox, op.active && { backgroundColor: T.primaryLight }]}>
+                    <Icon name={op.active ? 'bus' : 'time-outline'} size={18} color={op.active ? T.primary : SOFT.muted} />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.guideOpName}>{op.label}</Text>
+                    <Text style={styles.guideFullName} numberOfLines={1}>{op.fullName}</Text>
+                  </View>
+                </View>
+
+                <View style={styles.guideRoutePill}>
+                  <Icon name="navigate" size={13} color={T.primary} />
+                  <Text style={styles.guideRouteText}>{op.corridor}</Text>
+                </View>
+
+                <Text style={styles.guideStops}>{op.stops}</Text>
+              </View>
+            ))}
+          </ScrollView>
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -406,10 +526,9 @@ function greeting() {
 const styles = themed(() => ({
   root: { flex: 1, backgroundColor: SOFT.bg },
 
-  topBar:        { overflow: 'hidden', paddingTop: 52, paddingBottom: 50, paddingHorizontal: 20, borderBottomLeftRadius: 30, borderBottomRightRadius: 30 },
-  skyline:       { position: 'absolute', right: 14, top: 112 },
+  topBar:        { overflow: 'hidden', paddingTop: 52, paddingBottom: 56, paddingHorizontal: 20, borderBottomLeftRadius: 30, borderBottomRightRadius: 30 },
+  skyline:       { position: 'absolute', right: 14, bottom: 38 },
   topRow:        { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 },
-  livePill:      { flexShrink: 1, marginLeft: 12, borderRadius: RADIUS.full, paddingHorizontal: 12, paddingVertical: 7, backgroundColor: 'rgba(255,255,255,0.12)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.2)' },
   hello:         { fontSize: 16, color: 'rgba(255,255,255,0.85)', fontFamily: FONTS.semiBold, fontWeight: '600', marginBottom: 4 },
   topTitle:      { fontSize: 28, lineHeight: 32, fontFamily: FONTS.extraBold, fontWeight: '800', letterSpacing: -0.4, color: '#FFFFFF' },
   topTitleWhite: { color: '#FFFFFF' },
@@ -420,17 +539,18 @@ const styles = themed(() => ({
   searchInput: { flex: 1, minWidth: 0, fontSize: 16, color: COLORS.textPrimary, fontFamily: FONTS.regular, fontWeight: '500' },
   searchBtn:   { width: 42, height: 42, borderRadius: 21, overflow: 'hidden', alignItems: 'center', justifyContent: 'center', marginLeft: 8 },
 
-  operatorSection: { marginBottom: 8 },
-  sectionLabel:    { fontSize: 12, fontFamily: FONTS.semiBold, fontWeight: '700', color: SOFT.muted, textTransform: 'uppercase', letterSpacing: 0.6, marginHorizontal: 22, marginBottom: 6 },
-  operatorRow:     { gap: 10, paddingHorizontal: 18, paddingBottom: 6 },
-  opChip:          { flexDirection: 'row', alignItems: 'center', borderRadius: 14, paddingHorizontal: 14, paddingVertical: 9, backgroundColor: SOFT.card, boxShadow: SOFT.raisedXs, overflow: 'hidden' },
-  opChipSelected:  { backgroundColor: COLORS.primary },
-  opChipDisabled:  { backgroundColor: 'rgba(0,0,0,0.04)', boxShadow: 'none', borderWidth: 1, borderColor: 'rgba(0,0,0,0.06)' },
-  opText:          { fontSize: 13.5, color: COLORS.textPrimary, fontFamily: FONTS.semiBold, fontWeight: '700' },
-  opTextSelected:  { color: '#FFFFFF' },
-  opTextDisabled:  { color: SOFT.muted, fontWeight: '600' },
-  soonBadge:       { marginLeft: 7, backgroundColor: 'rgba(0,0,0,0.08)', borderRadius: 6, paddingHorizontal: 6, paddingVertical: 2 },
-  soonText:        { fontSize: 9.5, fontFamily: FONTS.extraBold, fontWeight: '800', color: SOFT.muted, letterSpacing: 0.4 },
+  operatorSection:  { marginBottom: 8 },
+  sectionHeaderRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginHorizontal: 22, marginBottom: 6 },
+  sectionLabel:     { fontSize: 12, fontFamily: FONTS.semiBold, fontWeight: '700', color: SOFT.muted, textTransform: 'uppercase', letterSpacing: 0.6 },
+  infoHelpBtn:      { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: SOFT.card, paddingHorizontal: 10, paddingVertical: 4, borderRadius: RADIUS.full, boxShadow: SOFT.raisedXs },
+  infoHelpText:     { fontSize: 11.5, fontFamily: FONTS.extraBold, fontWeight: '800', color: T.primary },
+  operatorRow:      { gap: 10, paddingHorizontal: 18, paddingBottom: 6 },
+  opChip:           { flexDirection: 'row', alignItems: 'center', borderRadius: 14, paddingHorizontal: 14, paddingVertical: 9, backgroundColor: SOFT.card, boxShadow: SOFT.raisedXs, overflow: 'hidden' },
+  opChipSelected:   { backgroundColor: COLORS.primary },
+  opChipDisabled:   { backgroundColor: 'rgba(0,0,0,0.04)', boxShadow: 'none', borderWidth: 1, borderColor: 'rgba(0,0,0,0.06)' },
+  opText:           { fontSize: 13.5, color: COLORS.textPrimary, fontFamily: FONTS.semiBold, fontWeight: '700' },
+  opTextSelected:   { color: '#FFFFFF' },
+  opTextDisabled:   { color: SOFT.muted, fontWeight: '600' },
 
   filterScroll:  { flexGrow: 0, marginBottom: 8 },
   filterRow:     { gap: 10, paddingHorizontal: 18, paddingTop: 2, paddingBottom: 10 },
@@ -457,4 +577,21 @@ const styles = themed(() => ({
   plate:      { fontSize: 18, fontFamily: FONTS.extraBold, fontWeight: '800', color: COLORS.textPrimary, letterSpacing: -0.3 },
   route:      { fontSize: 13, color: SOFT.muted, fontFamily: FONTS.regular, fontWeight: '500', marginTop: 2 },
   chevron:    { width: 34, height: 34, borderRadius: 12, backgroundColor: SOFT.card, boxShadow: SOFT.raisedXs, alignItems: 'center', justifyContent: 'center' },
+
+  // Route Guide Modal (Consistent Hero + Soft-UI Cards)
+  guideHeader:    { backgroundColor: GRADIENT.hero[0], overflow: 'hidden', paddingTop: 52, paddingBottom: 28, paddingHorizontal: 20, borderBottomLeftRadius: 30, borderBottomRightRadius: 30 },
+  guideSkyline:   { position: 'absolute', right: 14, bottom: 0 },
+  guideHeaderTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 },
+  guideCloseBtn:  { width: 42, height: 42, borderRadius: 14, backgroundColor: 'rgba(255,255,255,0.16)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.2)', alignItems: 'center', justifyContent: 'center' },
+  guideTitle:     { fontSize: 26, lineHeight: 32, fontFamily: FONTS.extraBold, fontWeight: '800', color: '#FFFFFF', letterSpacing: -0.4 },
+  guideSub:       { fontSize: 14.5, color: 'rgba(255,255,255,0.82)', fontFamily: FONTS.semiBold, fontWeight: '600', marginTop: 3 },
+  guideList:      { paddingHorizontal: 18, paddingTop: 18, paddingBottom: 32, gap: 14 },
+  guideCard:      { backgroundColor: SOFT.card, borderRadius: 22, padding: 16, boxShadow: SOFT.raised },
+  guideTopRow:    { flexDirection: 'row', alignItems: 'center', gap: 11, marginBottom: 12 },
+  guideIconBox:   { width: 40, height: 40, borderRadius: 13, backgroundColor: SOFT.bg, alignItems: 'center', justifyContent: 'center' },
+  guideOpName:    { fontSize: 16, fontFamily: FONTS.extraBold, fontWeight: '800', color: COLORS.textPrimary },
+  guideFullName:  { fontSize: 12.5, color: SOFT.muted, fontFamily: FONTS.regular, fontWeight: '500', marginTop: 1 },
+  guideRoutePill: { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', backgroundColor: T.primaryLight, paddingHorizontal: 11, paddingVertical: 6, borderRadius: 10, marginBottom: 9 },
+  guideRouteText: { fontSize: 13, fontFamily: FONTS.extraBold, fontWeight: '800', color: T.primaryDark },
+  guideStops:     { fontSize: 13, fontFamily: FONTS.regular, fontWeight: '500', color: COLORS.textSecondary, lineHeight: 19 },
 }));
