@@ -6,7 +6,7 @@ import { NavigationContainer, DefaultTheme, DarkTheme } from '@react-navigation/
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import * as Font from 'expo-font';
 
-import { AuthProvider, useAuth } from './src/context/AuthContext';
+import { AuthProvider, useAuth, needsConfirm } from './src/context/AuthContext';
 import { TutorialProvider } from './src/context/TutorialContext';
 import { ThemeProvider, useThemeMode, loadSavedTheme } from './src/context/ThemeContext';
 import { COLORS, ROLE, IS_DARK, themed } from './src/theme';
@@ -15,6 +15,7 @@ import { COLORS, ROLE, IS_DARK, themed } from './src/theme';
 import LoginScreen       from './src/screens/LoginScreen';
 import RegisterScreen    from './src/screens/RegisterScreen';
 import OnboardingScreen  from './src/screens/OnboardingScreen';
+import ConfirmScreen     from './src/screens/ConfirmScreen';
 
 // ── Passenger ─────────────────────────────────────────────────────────────────
 import PassengerTabs    from './src/navigation/PassengerTabs';
@@ -80,6 +81,15 @@ function RootNavigator() {
               name="Register"
               component={RegisterScreen}
               options={{ animation: 'slide_from_right', animationDuration: 250 }}
+            />
+          </>
+        ) : needsConfirm(user) ? (
+          // ── Confirm mobile number / email (text us, email link) ─────────────
+          <>
+            <Stack.Screen
+              name="Confirm"
+              component={ConfirmScreen}
+              options={{ animation: 'fade', animationDuration: 300 }}
             />
           </>
         ) : showOnboarding ? (

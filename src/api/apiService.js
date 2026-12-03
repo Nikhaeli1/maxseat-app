@@ -127,8 +127,8 @@ export const setPassengerReportStatus = async (serial, status, note) => {
 };
 
 // ─── PASSENGER AUTH ───────────────────────────────────────────────────────────
-export const registerPassenger = async ({ username, password, full_name, mobile }) => {
-  const res = await api.post('/api/passenger/register', { username, password, full_name, mobile });
+export const registerPassenger = async ({ username, password, full_name, mobile, email }) => {
+  const res = await api.post('/api/passenger/register', { username, password, full_name, mobile, email });
   return res.data;
 };
 
@@ -168,5 +168,25 @@ export const sendContactOtp = (data) =>
 
 export const verifyContactOtp = (data) =>
   api.post('/api/passenger/verify-otp', data).then(r => r.data);
+
+// ─── ACCOUNT CONFIRMATION (text us / email link) ─────────────────────────────
+// Mobile number: the person texts "MAXSEAT 123456" to our phone (confirmTextIn gives the code
+// and number). Email: we email a link. confirmStatus is checked every few seconds so the app
+// moves on by itself. confirmSend + confirmCode are the backup: we send a code, they type it.
+export const confirmStatus = () =>
+  api.get('/api/confirm/status').then(r => r.data);
+
+export const confirmTextIn = (target) =>
+  api.post('/api/confirm/textin', target ? { target } : {}).then(r => r.data);
+
+// Test mode only (our phone isn't set up yet): acts as if the text was sent
+export const confirmTextInTest = () =>
+  api.post('/api/confirm/textin/test', {}).then(r => r.data);
+
+export const confirmSend = (channel, target) =>
+  api.post('/api/confirm/send', target ? { channel, target } : { channel }).then(r => r.data);
+
+export const confirmCode = (channel, code) =>
+  api.post('/api/confirm/code', { channel, code }).then(r => r.data);
 
 export default api;

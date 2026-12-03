@@ -40,6 +40,7 @@ export default function RegisterScreen({ navigation }) {
     last_name:  '',
     username:   '',
     mobile:     '',
+    email:      '',
     password:   '',
     confirm:    '',
   });
@@ -100,6 +101,8 @@ export default function RegisterScreen({ navigation }) {
       return 'Enter a valid Philippine mobile number (e.g. 09171234567).';
     }
     if (isDummyMobile(digits)) return 'Please enter your real mobile number.';
+    if (!form.email.trim()) return 'Email is required.';
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(form.email.trim())) return 'Enter a valid email address.';
     if (!pwChecks.minLen)  return 'Password must be at least 8 characters.';
     if (!pwChecks.upper)   return 'Password must include at least 1 uppercase letter (A–Z).';
     if (!pwChecks.lower)   return 'Password must include at least 1 lowercase letter (a–z).';
@@ -126,6 +129,7 @@ export default function RegisterScreen({ navigation }) {
         last_name:  lastName,
         full_name:  `${firstName} ${lastName}`,
         mobile:     form.mobile.trim(),
+        email:      form.email.trim().toLowerCase(),
       });
     } catch (e) {
       const status = e?.response?.status;
@@ -249,7 +253,31 @@ export default function RegisterScreen({ navigation }) {
                 maxLength={13}
                 returnKeyType="next"
                 blurOnSubmit={false}
+                hint="We'll text a link to confirm it"
                 onFocus={(e) => scrollToField('mobile', e)}
+                onSubmitEditing={() => inputs.current.email?.focus()}
+              />
+            </View>
+
+            {/* EMAIL */}
+            <View onLayout={(e) => { fieldYMap.current.email = e.nativeEvent.layout.y; }}>
+              <Field
+                ref={(r) => { inputs.current.email = r; }}
+                label="Email"
+                icon="mail-outline"
+                placeholder="e.g. maria@gmail.com"
+                value={form.email}
+                onChangeText={set('email')}
+                keyboardType="email-address"
+                autoCapitalize="none"
+                autoCorrect={false}
+                autoComplete="email"
+                textContentType="emailAddress"
+                maxLength={120}
+                returnKeyType="next"
+                blurOnSubmit={false}
+                hint="We'll email a link to confirm it"
+                onFocus={(e) => scrollToField('email', e)}
                 onSubmitEditing={() => inputs.current.password?.focus()}
               />
             </View>
