@@ -163,4 +163,10 @@ export const updatePassengerProfile = (data) =>
 export const changePassengerPassword = (data) =>
   api.put('/api/passenger/change-password', data).then(r => r.data);
 
+export const sendContactOtp = (data) =>
+  api.post('/api/passenger/send-otp', data).then(r => r.data);
+
+export const verifyContactOtp = (data) =>
+  api.post('/api/passenger/verify-otp', data).then(r => r.data);
+
 export default api;
