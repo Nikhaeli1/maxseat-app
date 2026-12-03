@@ -127,8 +127,8 @@ export const setPassengerReportStatus = async (serial, status, note) => {
 };
 
 // ─── PASSENGER AUTH ───────────────────────────────────────────────────────────
-export const registerPassenger = async ({ username, password, full_name, mobile }) => {
-  const res = await api.post('/api/passenger/register', { username, password, full_name, mobile });
+export const registerPassenger = async ({ username, password, full_name, mobile, email }) => {
+  const res = await api.post('/api/passenger/register', { username, password, full_name, mobile, email });
   return res.data;
 };
 
@@ -168,5 +168,17 @@ export const sendContactOtp = (data) =>
 
 export const verifyContactOtp = (data) =>
   api.post('/api/passenger/verify-otp', data).then(r => r.data);
+
+// ─── ACCOUNT CONFIRMATION (link by text / email) ─────────────────────────────
+// The server texts and emails a link; tapping it confirms. confirmStatus is checked
+// every few seconds so the app moves on by itself. confirmCode is the typed backup.
+export const confirmStatus = () =>
+  api.get('/api/confirm/status').then(r => r.data);
+
+export const confirmSend = (channel, target) =>
+  api.post('/api/confirm/send', target ? { channel, target } : { channel }).then(r => r.data);
+
+export const confirmCode = (channel, code) =>
+  api.post('/api/confirm/code', { channel, code }).then(r => r.data);
 
 export default api;

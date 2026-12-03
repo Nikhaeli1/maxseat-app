@@ -4,6 +4,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   loginEnforcer, logoutEnforcer, saveToken, getToken, clearToken,
   loginPassenger, logoutPassenger, registerPassenger, setUnauthorizedHandler,
+  confirmStatus,
 } from '../api/apiService';
 
 const AuthContext = createContext(null);
@@ -15,6 +16,18 @@ const LAST_USERNAME_KEY = (role) => `@maxseat_last_username_${role}`;
 
 // Last username used for a role, so the sign-in form can fill it in.
 export const getLastUsername = (role) => AsyncStorage.getItem(LAST_USERNAME_KEY(role)).catch(() => null);
+
+// Still has to confirm a mobile number or email before using the app (server decides).
+export const needsConfirm = (u) => !!(u && u.needs_confirm && (u.needs_confirm.mobile || u.needs_confirm.email));
+
+// The fields the server sends back about confirmation, ready to save on the user.
+const confirmPatch = (s) => ({
+  needs_confirm:   s.needs,
+  mobile_verified: !s.needs.mobile,
+  email_verified:  !s.needs.email,
+  ...(s.mobile ? { mobile: s.mobile } : {}),
+  ...(s.email  ? { email:  s.email }  : {}),
+});
 
 export const AuthProvider = ({ children }) => {
   const [user,          setUser]          = useState(null);   // includes .role
@@ -41,6 +54,16 @@ export const AuthProvider = ({ children }) => {
             AsyncStorage.setItem(USER_KEY, JSON.stringify(saved)).catch(() => {});
           }
           setUser(saved);
+          // Ask the server what is still unconfirmed (it may have changed, or this login is
+          // from before confirmation existed). No connection: keep what was saved.
+          confirmStatus()
+            .then((st) => setUser((u) => {
+              if (!u) return u;
+              const next = { ...u, ...confirmPatch(st) };
+              AsyncStorage.setItem(USER_KEY, JSON.stringify(next)).catch(() => {});
+              return next;
+            }))
+            .catch(() => {});
         } else if (lastRole) {
           setPendingRole(lastRole);
         }
@@ -75,8 +98,8 @@ export const AuthProvider = ({ children }) => {
   };
 
   // ── Register (passenger only) ─────────────────────────────────────────────
-  const register = async ({ username, password, full_name, mobile }) => {
-    const data = await registerPassenger({ username, password, full_name, mobile });
+  const register = async ({ username, password, full_name, mobile, email }) => {
+    const data = await registerPassenger({ username, password, full_name, mobile, email });
     await saveToken(data.token);
     await AsyncStorage.setItem(LAST_ROLE_KEY, 'passenger');
     AsyncStorage.setItem(LAST_USERNAME_KEY('passenger'), username).catch(() => {});
@@ -120,6 +143,9 @@ export const AuthProvider = ({ children }) => {
       return next;
     });
   }, []);
+
+  // ── Confirmation finished (or status refreshed) on the Confirm screen ──────
+  const applyConfirmStatus = useCallback((st) => updateUser(confirmPatch(st)), [updateUser]);
 
   // ── Complete onboarding ────────────────────────────────────────────────────
   const completeOnboarding = async (role) => {
@@ -176,7 +202,7 @@ export const AuthProvider = ({ children }) => {
 
   return (
     <AuthContext.Provider value={{
-      user, loading, login, register, logout, switchRole, roleSwitch, updateUser,
+      user, loading, login, register, logout, switchRole, roleSwitch, updateUser, applyConfirmStatus,
       pendingRole, setPendingRole,
       showOnboarding, completeOnboarding, replayOnboarding,
       dashTutorialRequest, requestDashTutorial, clearDashTutorialRequest,

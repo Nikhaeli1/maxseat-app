@@ -236,7 +236,8 @@ export function themed(factory) {
   const sheets = {};
   const current = () => {
     const mode = IS_DARK ? 'dark' : 'light';
-    if (!sheets[mode]) sheets[mode] = StyleSheet.create(factory());
+    // factory(dark): screens can write themed((dark) => ...) and get true in dark mode
+    if (!sheets[mode]) sheets[mode] = StyleSheet.create(factory(IS_DARK));
     return sheets[mode];
   };
   return new Proxy({}, {
