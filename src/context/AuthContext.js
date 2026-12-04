@@ -4,7 +4,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   loginEnforcer, logoutEnforcer, saveToken, getToken, clearToken,
   loginPassenger, logoutPassenger, registerPassenger, setUnauthorizedHandler,
-  confirmStatus,
+  confirmStatus, fetchEnforcerMe,
 } from '../api/apiService';
 
 const AuthContext = createContext(null);
@@ -19,6 +19,20 @@ export const getLastUsername = (role) => AsyncStorage.getItem(LAST_USERNAME_KEY(
 
 // Still has to confirm a mobile number or email before using the app (server decides).
 export const needsConfirm = (u) => !!(u && u.needs_confirm && (u.needs_confirm.mobile || u.needs_confirm.email));
+
+// Enforcer still has first sign-in setup to do: details, contact (mobile + email) or a new
+// password. The server decides. Older servers don't send needs_setup: then there is none.
+export const needsSetup = (u) => !!(u && u.role === 'enforcer' && u.needs_setup &&
+  (u.needs_setup.details || u.needs_setup.contact || u.needs_setup.password));
+
+// An enforcer's account details from the server (/api/mobile/me, login, setup steps),
+// ready to save on the user. Setup covers confirming, so only an unconfirmed mobile
+// number can still send them to the Confirm screen afterwards.
+export const enforcerPatch = (p) => {
+  if (!p || !('needs_setup' in p)) return {};
+  const { success: _s, token: _t, ...rest } = p;
+  return { ...rest, needs_confirm: { mobile: !p.mobile_ok, email: false }, mobile_verified: !!p.mobile_ok, email_verified: !!p.email_ok };
+};
 
 // The fields the server sends back about confirmation, ready to save on the user.
 const confirmPatch = (s) => ({
@@ -55,11 +69,15 @@ export const AuthProvider = ({ children }) => {
           }
           setUser(saved);
           // Ask the server what is still unconfirmed (it may have changed, or this login is
-          // from before confirmation existed). No connection: keep what was saved.
-          confirmStatus()
-            .then((st) => setUser((u) => {
-              if (!u) return u;
-              const next = { ...u, ...confirmPatch(st) };
+          // from before confirmation existed). Enforcers: also what setup is left.
+          // No connection: keep what was saved.
+          const refresh = saved.role === 'enforcer'
+            ? fetchEnforcerMe().then((p) => enforcerPatch(p))
+            : confirmStatus().then((st) => confirmPatch(st));
+          refresh
+            .then((patch) => setUser((u) => {
+              if (!u || !patch || !Object.keys(patch).length) return u;
+              const next = { ...u, ...patch };
               AsyncStorage.setItem(USER_KEY, JSON.stringify(next)).catch(() => {});
               return next;
             }))
@@ -87,7 +105,7 @@ export const AuthProvider = ({ children }) => {
     AsyncStorage.setItem(LAST_USERNAME_KEY(role), username).catch(() => {});
 
     const { token: _t, success: _s, ...details } = data;   // the token lives in encrypted storage only
-    const profile = { ...details, role };
+    const profile = { ...details, role, ...(role === 'enforcer' ? enforcerPatch(details) : {}) };
     await AsyncStorage.setItem(USER_KEY, JSON.stringify(profile));
     setUser(profile);
     setPendingRole(null);
@@ -147,6 +165,9 @@ export const AuthProvider = ({ children }) => {
   // ── Confirmation finished (or status refreshed) on the Confirm screen ──────
   const applyConfirmStatus = useCallback((st) => updateUser(confirmPatch(st)), [updateUser]);
 
+  // ── Enforcer details changed (setup steps, Profile, shift) ─────────────────
+  const applyEnforcer = useCallback((p) => updateUser(enforcerPatch(p)), [updateUser]);
+
   // ── Complete onboarding ────────────────────────────────────────────────────
   const completeOnboarding = async (role) => {
     await AsyncStorage.setItem(ONBOARDING_KEY(role), '1');
@@ -202,7 +223,7 @@ export const AuthProvider = ({ children }) => {
 
   return (
     <AuthContext.Provider value={{
-      user, loading, login, register, logout, switchRole, roleSwitch, updateUser, applyConfirmStatus,
+      user, loading, login, register, logout, switchRole, roleSwitch, updateUser, applyConfirmStatus, applyEnforcer,
       pendingRole, setPendingRole,
       showOnboarding, completeOnboarding, replayOnboarding,
       dashTutorialRequest, requestDashTutorial, clearDashTutorialRequest,

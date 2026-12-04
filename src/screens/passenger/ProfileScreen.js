@@ -315,7 +315,6 @@ export default function ProfileScreen() {
               style={styles.input}
               value={email}
               onChangeText={setEmail}
-              placeholder="e.g. juan@email.com"
               placeholderTextColor={SOFT.muted}
               keyboardType="email-address"
               autoCapitalize="none"
@@ -354,7 +353,6 @@ export default function ProfileScreen() {
               style={styles.input}
               value={mobile}
               onChangeText={handleMobileChange}
-              placeholder="917 123 4567"
               placeholderTextColor={SOFT.muted}
               keyboardType="number-pad"
               maxLength={10}

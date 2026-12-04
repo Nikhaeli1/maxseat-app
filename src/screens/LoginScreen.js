@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import {
-  View, Text, TextInput, TouchableOpacity, ScrollView, StatusBar, Animated, Easing,
+  View, Text, TouchableOpacity, ScrollView, StatusBar, Animated,
 } from 'react-native';
 import { useAuth, getLastUsername } from '../context/AuthContext';
 import { friendlyError } from '../api/errors';
@@ -10,7 +10,7 @@ import Logo from '../components/Logo';
 import Icon from '../components/Icon';
 import { Field, Button } from '../components/ui';
 import { GradientFill } from '../components/Gradient';
-import useKeyboardScroll, { fieldFocused } from '../hooks/useKeyboardScroll';
+import useKeyboardScroll from '../hooks/useKeyboardScroll';
 
 export default function LoginScreen({ navigation }) {
   const kb = useKeyboardScroll();
@@ -19,8 +19,6 @@ export default function LoginScreen({ navigation }) {
   const [role,     setRole]     = useState(pendingRole || 'passenger');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
-  const [showPwd,  setShowPwd]  = useState(false);
-  const [pwdFocus, setPwdFocus] = useState(false);
   const [loading,  setLoading]  = useState(false);
   const [error,    setError]    = useState('');
   const { dark } = useThemeMode();
@@ -50,42 +48,8 @@ export default function LoginScreen({ navigation }) {
     return () => clearTimeout(t);
   }, []);
 
-  // ── Role switch animation ───────────────────────────────────────────────────
+  // ── Role switch: instant, nothing slides or fades ─────────────────────────
   const ROLES = ['passenger', 'enforcer'];
-  const [toggleW, setToggleW] = useState(0);
-  const cameFromSwitch = useRef(!!roleSwitch && !!pendingRole).current;
-  const startRole = pendingRole || 'passenger';
-  const pillX     = useRef(new Animated.Value(cameFromSwitch ? 1 - ROLES.indexOf(startRole) : ROLES.indexOf(startRole))).current;
-  const formIn    = useRef(new Animated.Value(1)).current;
-  const formDir   = useRef(1);
-  const firstRole = useRef(true);
-
-  useEffect(() => {
-    const i = ROLES.indexOf(role);
-    const play = () => {
-      formDir.current = i === 1 ? 1 : -1;
-      formIn.setValue(0);
-      Animated.parallel([
-        Animated.spring(pillX,  { toValue: i, tension: 90, friction: 11, useNativeDriver: false }),
-        Animated.timing(formIn, { toValue: 1, duration: 300, easing: Easing.out(Easing.cubic), useNativeDriver: false }),
-      ]).start();
-    };
-    let wait = 0;
-    if (firstRole.current) {
-      firstRole.current = false;
-      if (!cameFromSwitch) { pillX.setValue(i); return undefined; }
-      wait = 750;
-    }
-    const t1 = setTimeout(play, wait);
-    const t2 = setTimeout(() => { formIn.setValue(1); pillX.setValue(i); }, wait + 900);
-    return () => { clearTimeout(t1); clearTimeout(t2); };
-  }, [role]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  const segW = toggleW > 0 ? (toggleW - 10 - 6) / 2 : 0;
-  const formStyle = {
-    opacity: formIn.interpolate({ inputRange: [0, 1], outputRange: [0.25, 1] }),
-    transform: [{ translateX: formIn.interpolate({ inputRange: [0, 1], outputRange: [20 * formDir.current, 0] }) }],
-  };
 
   useEffect(() => {
     let off = false;
@@ -118,10 +82,7 @@ export default function LoginScreen({ navigation }) {
 
   return (
     <View style={styles.root}>
-      <StatusBar barStyle={dark ? 'light-content' : 'dark-content'} backgroundColor={dark ? SOFT.bg : '#FFFFFF'} />
-
-      {/* SUBTLE TOP GREEN ACCENT BAR */}
-      <View style={styles.topAccentBar} />
+      <StatusBar barStyle={dark ? 'light-content' : 'dark-content'} backgroundColor={SOFT.bg} />
 
       <ScrollView
         {...kb.scrollProps}
@@ -135,37 +96,27 @@ export default function LoginScreen({ navigation }) {
           <Text style={styles.tagline}>Real-time PUV seat & safety monitoring</Text>
         </Animated.View>
 
-        {/* FORM CARD */}
+        {/* FORM (sits right on the page, no card) */}
         <Animated.View style={[
           styles.card,
           { opacity: cardAnim, transform: [{ translateY: cardY }] },
         ]}>
 
-          {/* TEXT-ONLY ROLE SWITCHER PILL */}
-          <View style={styles.roleToggleWrap} onLayout={(e) => setToggleW(e.nativeEvent.layout.width)}>
-            {segW > 0 && (
-              <Animated.View
-                pointerEvents="none"
-                style={[styles.rolePill, {
-                  width: segW,
-                  transform: [{ translateX: pillX.interpolate({ inputRange: [0, 1], outputRange: [0, segW + 6] }) }],
-                }]}
-              >
-                <GradientFill name="button" />
-              </Animated.View>
-            )}
+          {/* ROLE SWITCHER */}
+          <View style={styles.roleToggleWrap}>
             {ROLES.map((r) => {
               const t      = ROLE[r];
               const active = role === r;
               return (
                 <TouchableOpacity
                   key={r}
-                  style={styles.roleBtn}
+                  style={[styles.roleBtn, active && styles.roleBtnActive]}
                   onPress={() => setRole(r)}
                   activeOpacity={0.85}
                   accessibilityRole="button"
                   accessibilityState={{ selected: active }}
                 >
+                  {active && <GradientFill name="button" />}
                   <Text style={[styles.roleBtnLabel, active && styles.roleBtnLabelActive]}>
                     {t.label}
                   </Text>
@@ -174,7 +125,7 @@ export default function LoginScreen({ navigation }) {
             })}
           </View>
 
-          <Animated.View style={formStyle}>
+          <View>
             <View style={styles.titleBlock}>
               <Text style={styles.cardTitle}>
                 {role === 'passenger' ? 'Welcome back' : 'Enforcer sign in'}
@@ -188,9 +139,7 @@ export default function LoginScreen({ navigation }) {
 
             {/* USERNAME */}
             <Field
-              label={role === 'enforcer' ? 'Username or badge ID' : 'Username'}
-              icon={role === 'enforcer' ? 'id-card-outline' : 'person-outline'}
-              placeholder={role === 'enforcer' ? 'Enter your username' : 'Enter your username'}
+              label={role === 'enforcer' ? 'Enforcer ID' : 'Username'}
               value={username}
               onChangeText={(t) => { setUsername(t); if (error) setError(''); }}
               autoCapitalize="none"
@@ -203,46 +152,17 @@ export default function LoginScreen({ navigation }) {
             />
 
             {/* PASSWORD */}
-            <View style={styles.fieldGroup}>
-              <Text style={styles.fieldLabel}>PASSWORD</Text>
-              <View style={[styles.pwdWrap, pwdFocus && styles.pwdWrapFocused]}>
-                <Icon
-                  name="lock-closed-outline"
-                  size={18}
-                  color={pwdFocus ? COLORS.primary : SOFT.muted}
-                  style={{ marginRight: 10 }}
-                />
-                <TextInput
-                  ref={passwordRef}
-                  style={styles.pwdInput}
-                  placeholder="Enter your password"
-                  placeholderTextColor={SOFT.muted}
-                  value={password}
-                  onChangeText={(t) => { setPassword(t); if (error) setError(''); }}
-                  secureTextEntry={!showPwd}
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  autoComplete="password"
-                  textContentType="password"
-                  returnKeyType="done"
-                  onFocus={(e) => { setPwdFocus(true); fieldFocused(e); }}
-                  onBlur={() => setPwdFocus(false)}
-                  onSubmitEditing={handleLogin}
-                />
-                <TouchableOpacity
-                  onPress={() => setShowPwd((v) => !v)}
-                  hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-                  accessibilityRole="button"
-                  accessibilityLabel={showPwd ? 'Hide password' : 'Show password'}
-                >
-                  <Icon
-                    name={showPwd ? 'eye-outline' : 'eye-off-outline'}
-                    size={19}
-                    color={SOFT.muted}
-                  />
-                </TouchableOpacity>
-              </View>
-            </View>
+            <Field
+              ref={passwordRef}
+              label="Password"
+              secure
+              value={password}
+              onChangeText={(t) => { setPassword(t); if (error) setError(''); }}
+              autoComplete="password"
+              textContentType="password"
+              returnKeyType="done"
+              onSubmitEditing={handleLogin}
+            />
 
             {!!error && (
               <View style={styles.errorBox}>
@@ -259,7 +179,18 @@ export default function LoginScreen({ navigation }) {
               loading={loading}
               style={{ marginTop: 6 }}
             />
-          </Animated.View>
+
+            {/* FIRST TIME (ENFORCER) */}
+            {role === 'enforcer' && (
+              <View style={styles.infoCard}>
+                <Icon name="key-outline" size={18} color={COLORS.accent} style={{ marginTop: 1 }} />
+                <Text style={styles.infoText}>
+                  <Text style={styles.infoBold}>First time? </Text>
+                  Use the ID and default password your LTFRB admin gave you. You set up the rest next.
+                </Text>
+              </View>
+            )}
+          </View>
         </Animated.View>
 
         {/* REGISTER LINK (PASSENGER ONLY) */}
@@ -279,10 +210,9 @@ export default function LoginScreen({ navigation }) {
 }
 
 const styles = themed((dark) => ({
-  root:         { flex: 1, backgroundColor: dark ? SOFT.bg : '#FFFFFF' },
-  topAccentBar: { height: 4, backgroundColor: COLORS.primary, width: '100%' },
+  root:         { flex: 1, backgroundColor: SOFT.bg },
 
-  scroll: { flexGrow: 1, justifyContent: 'center', paddingHorizontal: 20, paddingTop: 44, paddingBottom: 32 },
+  scroll: { flexGrow: 1, paddingHorizontal: 20, paddingTop: 72, paddingBottom: 32 },
 
   // LOGO ON WHITE BASE
   logoSection: { alignItems: 'center', marginBottom: 24 },
@@ -290,23 +220,16 @@ const styles = themed((dark) => ({
   tagline:     { fontSize: 13.5, fontFamily: FONTS.semiBold, fontWeight: '600', color: SOFT.muted },
 
   // FORM CARD
-  card: {
-    backgroundColor: dark ? SOFT.card : '#FFFFFF',
-    borderRadius: 24,
-    padding: 22,
-    marginBottom: 16,
-    borderWidth: dark ? 0 : 1,
-    borderColor: '#E6ECE8',
-    boxShadow: SOFT.raised,
-  },
+  card: { marginBottom: 18 },
 
   // ROLE SWITCHER
   roleToggleWrap: {
     flexDirection: 'row',
     borderRadius: RADIUS.full,
-    backgroundColor: dark ? SOFT.bg : '#F3F7F4',
+    backgroundColor: SOFT.card,
+    boxShadow: SOFT.raisedSm,
     padding: 5,
-    marginBottom: 22,
+    marginBottom: 24,
     gap: 6,
   },
   roleBtn: {
@@ -315,17 +238,10 @@ const styles = themed((dark) => ({
     justifyContent: 'center',
     height: 44,
     borderRadius: RADIUS.full,
-  },
-  rolePill: {
-    position: 'absolute',
-    top: 5,
-    bottom: 5,
-    left: 5,
-    borderRadius: RADIUS.full,
-    backgroundColor: COLORS.primary,
     overflow: 'hidden',
-    boxShadow: SOFT.raisedSm,
   },
+  roleBtnActive: { backgroundColor: COLORS.primary, boxShadow: SOFT.raisedSm },
+
   roleBtnLabel:       { fontSize: 14.5, fontFamily: FONTS.extraBold, fontWeight: '800', color: SOFT.muted },
   roleBtnLabelActive: { color: '#FFFFFF' },
 
@@ -383,13 +299,21 @@ const styles = themed((dark) => ({
     justifyContent: 'center',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: dark ? SOFT.card : '#F7FAF8',
-    borderRadius: 18,
-    paddingVertical: 14,
-    paddingHorizontal: 18,
-    borderWidth: dark ? 0 : 1,
-    borderColor: '#E6ECE8',
+    paddingVertical: 10,
   },
+
+  // FIRST TIME (ENFORCER)
+  infoCard: {
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: 18,
+    padding: 14,
+    borderRadius: 18,
+    backgroundColor: SOFT.card,
+    boxShadow: SOFT.raisedSm,
+  },
+  infoText: { flex: 1, fontSize: 13.5, lineHeight: 20, fontFamily: FONTS.regular, color: COLORS.textSecondary },
+  infoBold: { fontFamily: FONTS.extraBold, fontWeight: '800', color: COLORS.textPrimary },
   registerText: { fontSize: 14.5, fontFamily: FONTS.regular, fontWeight: '500', color: COLORS.textSecondary },
   registerLink: { fontSize: 14.5, fontFamily: FONTS.extraBold, fontWeight: '800', color: COLORS.primary },
 }));
