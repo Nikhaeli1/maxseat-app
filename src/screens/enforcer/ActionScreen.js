@@ -1,39 +1,47 @@
 import React, { useState, useEffect, useRef } from 'react';
 import {
   View, Text, TextInput, TouchableOpacity, ScrollView,
-  StyleSheet, Alert, ActivityIndicator, StatusBar,
-  Platform,
+  Alert, ActivityIndicator, StatusBar, KeyboardAvoidingView, Platform,
 } from 'react-native';
 import LeafletMap from '../../components/LeafletMap';
 import { submitInterception } from '../../api/apiService';
 import { friendlyError } from '../../api/errors';
+import { useThemeMode } from '../../context/ThemeContext';
 import Icon from '../../components/Icon';
 import { GradientFill } from '../../components/Gradient';
 import useKeyboardScroll, { fieldFocused } from '../../hooks/useKeyboardScroll';
 import BusSeats from '../../components/BusSeats';
 import StatusBadge from '../../components/StatusBadge';
-import { COLORS, ROLE, SHADOW, RADIUS , FONTS, themed, byMode } from '../../theme';
+import { COLORS, RADIUS, FONTS, SOFT, STATUS, themed, byMode } from '../../theme';
 
-const T = ROLE.enforcer;
 const MAX_NOTES = 1000;
 
 const ACTIONS = byMode(() => ([
-  { key: 'warning',   label: 'Issue Warning',     icon: 'warning-outline',  desc: 'Verbal or written warning, no fine', color: COLORS.warning },
-  { key: 'ticket',    label: 'Issue Ticket',       icon: 'document-text-outline', desc: 'Formal citation, ₱5,000.00 fine',   color: COLORS.danger  },
-  { key: 'apprehend', label: 'Apprehend Vehicle',  icon: 'car-outline', desc: 'Full apprehension, ₱10,000.00 fine', color: COLORS.accent    },
+  { key: 'warning',   label: 'Issue Warning',         icon: 'warning-outline',       desc: 'Verbal or written warning logged to unit', color: STATUS.near.text },
+  { key: 'ticket',    label: 'Issue Citation Ticket', icon: 'document-text-outline', desc: 'Formal violation citation issued to driver', color: COLORS.danger  },
+  { key: 'apprehend', label: 'Hold / Flag Unit',      icon: 'hand-left-outline',     desc: 'Flag vehicle for terminal/LTFRB inspection', color: COLORS.primary },
 ]));
 
+const QUICK_REMARKS = [
+  'Driver warned at checkpoint; excess passengers offloaded.',
+  'Citation ticket issued for overloading.',
+  'Unit flagged for inspection at terminal.',
+];
+
 export default function ActionScreen({ route, navigation }) {
-  const kb = useKeyboardScroll();          // keeps the box you type in above the keyboard
-  const { order }   = route.params;
-  const [action, setAction] = useState('');
-  const [notes,  setNotes]  = useState('');
-  const [submitting, setSubmitting] = useState(false);
+  const kb = useKeyboardScroll();
+  const { dark } = useThemeMode();
+  const { order } = route.params;
+
+  const [action,       setAction]       = useState('');
+  const [notes,        setNotes]        = useState('');
+  const [submitting,   setSubmitting]   = useState(false);
+  const [notesFocus,   setNotesFocus]   = useState(false);
+  const [showLiveView, setShowLiveView] = useState(false);
   const sent = useRef(false);
 
   const isCritical = (order.violations || []).some(v => v.severity === 'critical');
 
-  // Don't lose a half-filled report to an accidental back swipe
   const dirty = !!action || notes.trim().length > 0;
   useEffect(() => {
     const unsub = navigation.addListener('beforeRemove', (e) => {
@@ -83,151 +91,171 @@ export default function ActionScreen({ route, navigation }) {
   };
 
   return (
-    <View style={styles.root}>
-      <StatusBar barStyle="light-content" backgroundColor={COLORS.dark} />
+    <KeyboardAvoidingView
+      style={styles.root}
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+    >
+      <StatusBar barStyle={dark ? 'light-content' : 'dark-content'} backgroundColor={SOFT.bg} />
 
-      {/* ── HEADER ──────────────────────────────────────────────────────── */}
+      {/* ── PASSENGER-STYLE TOP BAR ─────────────────────────────────────── */}
       <View style={styles.header}>
-      <GradientFill name="brand" glow />
-        <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backBtn} accessibilityLabel="Back" hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
-          <Icon name="chevron-back" size={22} color={COLORS.textOnDark} />
+        <TouchableOpacity
+          onPress={() => navigation.goBack()}
+          style={styles.backBtn}
+          accessibilityLabel="Back"
+          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+        >
+          <Icon name="chevron-back" size={20} color={COLORS.primary} />
         </TouchableOpacity>
         <View style={styles.headerCenter}>
           <Text style={styles.headerPlate}>{order.plate}</Text>
-          <Text style={styles.headerSub}>{order.company}</Text>
+          <Text style={styles.headerSub} numberOfLines={1}>{order.company}</Text>
         </View>
         <View style={styles.badgeStack}>
           {order.violations.map((v, i) => <StatusBadge key={i} type={v.type} />)}
         </View>
       </View>
 
-      {/* Red critical strip */}
       {isCritical && (
         <View style={styles.criticalStrip}>
-          <Text style={styles.criticalStripText}>CRITICAL VIOLATION · ACT NOW</Text>
+          <Icon name="alert-circle" size={15} color={STATUS.over.text} />
+          <Text style={styles.criticalStripText}>CRITICAL VIOLATION · IMMEDIATE ACTION REQUIRED</Text>
         </View>
       )}
 
-      <ScrollView {...kb.scrollProps} contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive">
-
-        {/* ── MAP ─────────────────────────────────────────────────────── */}
-        <View style={styles.mapCard}>
-          <View style={styles.mapLabelRow}>
-            <Text style={styles.sectionLabel}>Live GNSS Location</Text>
-            <Text style={styles.mapLocText}>{order.loc_name}</Text>
-          </View>
-          <LeafletMap
-            style={styles.map}
-            interactive={false}
-            markers={[{
-              id:     order.puv_id,
-              lat:    order.lat,
-              lng:    order.lng,
-              hasGps: order.has_gps,
-              color:  isCritical ? COLORS.overloadRed : '#DDF79A',
-              radius: 12,
-              title:  order.plate,
-              lines:  [order.loc_name],
-            }]}
-          />
-        </View>
-
-        {/* ── LIVE CABIN ───────────────────────────────────────────────── */}
+      <ScrollView
+        {...kb.scrollProps}
+        contentContainerStyle={styles.scroll}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="interactive"
+        showsVerticalScrollIndicator={false}
+      >
+        {/* ── COMPACT UNIT & VIOLATION SUMMARY ────────────────────────── */}
         <View style={styles.card}>
-          <Text style={styles.sectionLabel}>Live cabin</Text>
-          <View style={{ alignItems: 'center', paddingTop: 6 }}>
-            <BusSeats passengers={order.passengers} capacity={order.capacity} />
-          </View>
-        </View>
-
-        {/* ── VEHICLE INFO ─────────────────────────────────────────────── */}
-        <View style={styles.card}>
-          <Text style={styles.sectionLabel}>Vehicle Info</Text>
-          <View style={styles.infoGrid}>
-            {[
-              ['Plate',      order.plate],
-              ['Driver',     order.driver],
-              ['Passengers', `${order.passengers}/${order.capacity}`],
-              ['Cabin Temp', `${order.temp}°C`],
-              ['Speed',      order.speed],
-              ['Schedule',   order.schedule],
-            ].map(([label, value]) => {
-              const isOverload = label === 'Passengers' && order.passengers > order.capacity;
-              const isHot      = label === 'Cabin Temp' && order.temp >= 37.5;
-              return (
-                <View key={label} style={[styles.infoItem, (isOverload || isHot) && styles.infoItemAlert]}>
-                  <Text style={styles.infoLabel}>{label}</Text>
-                  <Text style={[styles.infoValue, (isOverload || isHot) && { color: isOverload ? COLORS.danger : COLORS.warning }]}>
-                    {value}
-                  </Text>
-                </View>
-              );
-            })}
+          <View style={styles.locRow}>
+            <Icon name="location-outline" size={16} color={COLORS.primary} />
+            <Text style={styles.locText} numberOfLines={1}>{order.loc_name || 'Location not shared'}</Text>
+            <TouchableOpacity
+              onPress={() => setShowLiveView((v) => !v)}
+              style={styles.toggleMapPill}
+              activeOpacity={0.8}
+            >
+              <Icon name={showLiveView ? 'chevron-up' : 'map-outline'} size={13} color={COLORS.primary} />
+              <Text style={styles.toggleMapText}>{showLiveView ? 'Hide Map' : 'Map & Seats'}</Text>
+            </TouchableOpacity>
           </View>
 
-          <View style={styles.divider} />
-          <Text style={styles.sectionLabel}>Active Violations</Text>
+          <View style={styles.summaryLine}>
+            <Text style={styles.summaryMeta}>
+              Pax <Text style={[styles.summaryBold, order.passengers > order.capacity && { color: STATUS.over.text }]}>
+                {order.passengers}/{order.capacity}
+              </Text>
+              {' · '}Driver: <Text style={styles.summaryBold}>{order.driver || '—'}</Text>
+              {order.speed ? ` · ${order.speed}` : ''}
+            </Text>
+          </View>
+
           {order.violations.map((v, i) => (
-            <View key={i} style={[styles.violationRow, { borderLeftColor: v.severity === 'critical' ? COLORS.danger : COLORS.warning }]}>
-              <StatusBadge type={v.type} />
+            <View key={i} style={[styles.violationRow, { borderLeftColor: v.severity === 'critical' ? STATUS.over.text : STATUS.near.text }]}>
               <Text style={styles.violationDetail}>{v.detail}</Text>
             </View>
           ))}
+
+          {/* EXPANDABLE LIVE MAP & CABIN VIEW */}
+          {showLiveView && (
+            <View style={styles.expandSection}>
+              <View style={styles.mapWrap}>
+                <LeafletMap
+                  style={styles.map}
+                  interactive={false}
+                  markers={[{
+                    id:     order.puv_id,
+                    lat:    order.lat,
+                    lng:    order.lng,
+                    hasGps: order.has_gps,
+                    color:  isCritical ? COLORS.overloadRed : COLORS.primary,
+                    radius: 12,
+                    title:  order.plate,
+                    lines:  [order.loc_name],
+                  }]}
+                />
+              </View>
+              <View style={{ alignItems: 'center', paddingTop: 12 }}>
+                <BusSeats passengers={order.passengers} capacity={order.capacity} />
+              </View>
+            </View>
+          )}
         </View>
 
-        {/* ── ENFORCEMENT ACTION ───────────────────────────────────────── */}
+        {/* ── PRIMARY TASK: ENFORCEMENT ACTION (ZERO SCROLL) ──────────── */}
         <View style={styles.card}>
           <Text style={styles.sectionLabel}>Enforcement Action</Text>
-          <Text style={styles.sectionHint}>Select the action to take against this vehicle.</Text>
-          {ACTIONS.map(a => (
-            <TouchableOpacity
-              key={a.key}
-              style={[styles.actionOption, action === a.key && { borderColor: a.color, backgroundColor: a.color + '10' }]}
-              onPress={() => setAction(a.key)}
-              activeOpacity={0.8}
-            >
-              <Icon name={a.icon} size={22} color={action === a.key ? a.color : COLORS.textSecondary} style={styles.actionIcon} />
-              <View style={{ flex: 1 }}>
-                <Text style={[styles.actionLabel, action === a.key && { color: a.color }]}>
-                  {a.label}
-                </Text>
-                <Text style={styles.actionDesc}>{a.desc}</Text>
-              </View>
-              <View style={[styles.radio, action === a.key && { borderColor: a.color }]}>
-                {action === a.key && <View style={[styles.radioDot, { backgroundColor: a.color }]} />}
-              </View>
-            </TouchableOpacity>
-          ))}
+          <Text style={styles.sectionHint}>Select the action taken against this unit.</Text>
+          {ACTIONS.map(a => {
+            const selected = action === a.key;
+            return (
+              <TouchableOpacity
+                key={a.key}
+                style={[styles.actionOption, selected && { borderColor: a.color, backgroundColor: a.color + '12' }]}
+                onPress={() => setAction(a.key)}
+                activeOpacity={0.8}
+              >
+                <Icon name={a.icon} size={22} color={selected ? a.color : SOFT.muted} style={styles.actionIcon} />
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.actionLabel, selected && { color: a.color }]}>
+                    {a.label}
+                  </Text>
+                  <Text style={styles.actionDesc}>{a.desc}</Text>
+                </View>
+                <View style={[styles.radio, selected && { borderColor: a.color }]}>
+                  {selected && <View style={[styles.radioDot, { backgroundColor: a.color }]} />}
+                </View>
+              </TouchableOpacity>
+            );
+          })}
         </View>
 
-        {/* ── OFFICER REMARKS ──────────────────────────────────────────── */}
+        {/* ── ENFORCER REMARKS + QUICK CHIPS ──────────────────────────── */}
         <View style={styles.card}>
-          <Text style={styles.sectionLabel}>Officer Remarks</Text>
+          <Text style={styles.sectionLabel}>Enforcer Remarks</Text>
+          <View style={styles.chipRow}>
+            {QUICK_REMARKS.map((preset) => (
+              <TouchableOpacity
+                key={preset}
+                onPress={() => setNotes(preset)}
+                style={styles.chip}
+                activeOpacity={0.8}
+              >
+                <Text style={styles.chipText} numberOfLines={1}>+ {preset}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
           <TextInput
-            onFocus={fieldFocused}
-            style={styles.notesInput}
-            placeholder="Exact location, officer notes, passenger count, driver response"
-            placeholderTextColor={COLORS.textMuted}
+            onFocus={(e) => { setNotesFocus(true); fieldFocused(e); }}
+            onBlur={() => setNotesFocus(false)}
+            style={[styles.notesInput, notesFocus && styles.notesInputFocused]}
+            placeholder="Checkpoint location, passenger count, or driver response"
+            placeholderTextColor={SOFT.muted}
             value={notes}
             onChangeText={setNotes}
             multiline
-            numberOfLines={5}
+            numberOfLines={4}
             maxLength={MAX_NOTES}
             textAlignVertical="top"
           />
           <Text style={styles.counter}>{notes.length}/{MAX_NOTES}</Text>
         </View>
 
-        {/* ── SUBMIT ───────────────────────────────────────────────────── */}
+        {/* ── SUBMIT ──────────────────────────────────────────────────── */}
         <TouchableOpacity
-          style={[styles.submitBtn, { backgroundColor: action ? T.primary : COLORS.textMuted }]}
+          style={[styles.submitBtn, !action && styles.submitBtnDisabled]}
           onPress={handleSubmit}
           disabled={!action || submitting}
           activeOpacity={0.85}
         >
-            {!!action && <GradientFill name="button" />}
+          {!!action && <GradientFill name="button" />}
           {submitting
-            ? <ActivityIndicator color="#fff" />
+            ? <ActivityIndicator color="#FFFFFF" />
             : <Text style={styles.submitText}>Submit Interception Report</Text>
           }
         </TouchableOpacity>
@@ -235,54 +263,84 @@ export default function ActionScreen({ route, navigation }) {
         <View style={{ height: 40 }} />
         <View style={{ height: kb.height }} />
       </ScrollView>
-    </View>
+    </KeyboardAvoidingView>
   );
 }
 
 const styles = themed(() => ({
-  root:   { flex: 1, backgroundColor: COLORS.pageBg },
-  scroll: { padding: 16 },
+  root:   { flex: 1, backgroundColor: SOFT.bg },
+  scroll: { paddingHorizontal: 20, paddingTop: 6, paddingBottom: 24 },
 
-  header:       { backgroundColor: COLORS.dark, overflow: 'hidden', borderBottomLeftRadius: RADIUS.xl, borderBottomRightRadius: RADIUS.xl, paddingTop: 52, paddingBottom: 24, paddingHorizontal: 16, flexDirection: 'row', alignItems: 'center', gap: 12 },
-  backBtn:      { width: 44, height: 44, borderRadius: 14, backgroundColor: 'rgba(255,255,255,0.16)', justifyContent: 'center', alignItems: 'center' },
-  backIcon:     { fontSize: 20, color: COLORS.textOnDark },
+  header: {
+    paddingTop: 50,
+    paddingBottom: 14,
+    paddingHorizontal: 20,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  backBtn:      { width: 40, height: 40, borderRadius: 20, backgroundColor: SOFT.card, justifyContent: 'center', alignItems: 'center', boxShadow: SOFT.raisedSm },
   headerCenter: { flex: 1 },
-  headerPlate:  { fontSize: 22, fontFamily: 'Outfit_ExtraBold', fontWeight: '900', color: COLORS.textOnDark },
-  headerSub:    { fontSize: 13.5, color: 'rgba(255,255,255,0.8)', fontFamily: 'Outfit_SemiBold', fontWeight: '600', marginTop: 2 },
+  headerPlate:  { fontSize: 22, fontFamily: FONTS.extraBold, fontWeight: '900', color: COLORS.textPrimary },
+  headerSub:    { fontSize: 13.5, color: SOFT.muted, fontFamily: FONTS.semiBold, fontWeight: '600', marginTop: 1 },
   badgeStack:   { gap: 4 },
 
-  criticalStrip:     { backgroundColor: COLORS.alert, paddingVertical: 8, paddingHorizontal: 16 },
-  criticalStripText: { color: COLORS.onAlert, fontSize: 12.5, fontFamily: 'Outfit_ExtraBold', fontWeight: '800', letterSpacing: 0.5, textAlign: 'center' },
+  criticalStrip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    backgroundColor: 'rgba(229,72,77,0.12)',
+    paddingVertical: 9,
+    paddingHorizontal: 16,
+    marginHorizontal: 20,
+    marginBottom: 10,
+    borderRadius: 14,
+  },
+  criticalStripText: { color: STATUS.over.text, fontSize: 12, fontFamily: FONTS.extraBold, fontWeight: '800', letterSpacing: 0.4 },
 
-  card:         { backgroundColor: COLORS.cardBg, borderRadius: RADIUS.lg, padding: 18, marginBottom: 14, borderWidth: 1, borderColor: COLORS.border, ...SHADOW.card },
-  sectionLabel: { fontSize: 15.5, fontFamily: 'Outfit_ExtraBold', fontWeight: '800', color: COLORS.textPrimary, marginBottom: 12 },
-  sectionHint:  { fontSize: 13.5, color: COLORS.textMuted, marginBottom: 12, marginTop: -6 },
-  divider:      { height: 1, backgroundColor: COLORS.borderLight, marginVertical: 14 },
+  card: {
+    backgroundColor: SOFT.card,
+    borderRadius: 22,
+    padding: 18,
+    marginBottom: 14,
+    boxShadow: SOFT.raised,
+  },
+  sectionLabel: { fontSize: 15.5, fontFamily: FONTS.extraBold, fontWeight: '800', color: COLORS.textPrimary, marginBottom: 10 },
+  sectionHint:  { fontSize: 13, color: SOFT.muted, marginBottom: 12, marginTop: -4 },
 
-  mapCard:      { backgroundColor: COLORS.cardBg, borderRadius: RADIUS.lg, overflow: 'hidden', marginBottom: 14, borderWidth: 1, borderColor: COLORS.border, ...SHADOW.card },
-  mapLabelRow:  { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', padding: 12 },
-  mapLocText:   { fontSize: 13.5, fontFamily: 'Outfit_SemiBold', fontWeight: '600', color: COLORS.textSecondary, flex: 1, textAlign: 'right' },
-  map:          { height: 180 },
+  locRow:        { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 8 },
+  locText:       { flex: 1, fontSize: 13.5, fontFamily: FONTS.semiBold, fontWeight: '700', color: COLORS.textPrimary },
+  toggleMapPill: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: SOFT.bg, paddingHorizontal: 10, paddingVertical: 5, borderRadius: RADIUS.full },
+  toggleMapText: { fontSize: 12, fontFamily: FONTS.extraBold, fontWeight: '800', color: COLORS.primary },
 
-  infoGrid:       { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
-  infoItem:       { width: '47%', backgroundColor: COLORS.pageBg, borderRadius: RADIUS.sm, padding: 11, borderWidth: 1, borderColor: COLORS.border },
-  infoItemAlert:  { borderColor: COLORS.danger + '55', backgroundColor: COLORS.dangerLight },
-  infoLabel:      { fontSize: 12, fontFamily: 'Outfit_SemiBold', fontWeight: '700', color: COLORS.textMuted, marginBottom: 4 },
-  infoValue:      { fontSize: 15.5, fontFamily: 'Outfit_ExtraBold', fontWeight: '800', color: COLORS.textPrimary },
+  summaryLine: { marginBottom: 10 },
+  summaryMeta: { fontSize: 13.5, fontFamily: FONTS.regular, fontWeight: '500', color: COLORS.textSecondary },
+  summaryBold: { fontFamily: FONTS.extraBold, fontWeight: '800', color: COLORS.textPrimary },
 
-  violationRow:   { flexDirection: 'row', alignItems: 'flex-start', gap: 10, backgroundColor: COLORS.pageBg, borderRadius: RADIUS.sm, padding: 10, marginBottom: 8, borderLeftWidth: 3 },
-  violationDetail:{ flex: 1, fontSize: 13.5, color: COLORS.textSecondary, fontFamily: 'Outfit_SemiBold', fontWeight: '600', lineHeight: 17 },
+  violationRow:    { backgroundColor: SOFT.bg, borderRadius: 12, padding: 11, marginTop: 6, borderLeftWidth: 3 },
+  violationDetail: { fontSize: 13.5, color: COLORS.textPrimary, fontFamily: FONTS.semiBold, fontWeight: '600', lineHeight: 18 },
 
-  actionOption:   { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, borderRadius: RADIUS.md, borderWidth: 1.5, borderColor: COLORS.border, marginBottom: 10, backgroundColor: COLORS.pageBg },
-  actionIcon:     { width: 24, textAlign: 'center' },
-  actionLabel:    { fontSize: 15.5, fontFamily: 'Outfit_SemiBold', fontWeight: '700', color: COLORS.textPrimary, marginBottom: 2 },
-  actionDesc:     { fontSize: 12.5, color: COLORS.textMuted, fontFamily: 'Outfit_Regular', fontWeight: '500' },
-  radio:          { width: 22, height: 22, borderRadius: 11, borderWidth: 2, borderColor: COLORS.border, justifyContent: 'center', alignItems: 'center' },
-  radioDot:       { width: 11, height: 11, borderRadius: 6 },
+  expandSection: { marginTop: 14, paddingTop: 14, borderTopWidth: 1, borderTopColor: COLORS.borderLight },
+  mapWrap:       { borderRadius: 16, overflow: 'hidden' },
+  map:           { height: 150 },
 
-  counter:      { fontSize: 12.5, color: COLORS.textMuted, fontFamily: 'Outfit_SemiBold', fontWeight: '600', textAlign: 'right', marginTop: 6 },
-  notesInput:   { borderWidth: 1.5, borderColor: COLORS.border, borderRadius: RADIUS.md, padding: 14, fontSize: 15.5, color: COLORS.textPrimary, backgroundColor: COLORS.pageBg, minHeight: 110, fontFamily: 'Outfit_Regular', fontWeight: '500' },
+  actionOption: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, borderRadius: 16, borderWidth: 1.5, borderColor: 'transparent', marginBottom: 10, backgroundColor: SOFT.bg },
+  actionIcon:   { width: 24, textAlign: 'center' },
+  actionLabel:  { fontSize: 15.5, fontFamily: FONTS.semiBold, fontWeight: '700', color: COLORS.textPrimary, marginBottom: 2 },
+  actionDesc:   { fontSize: 12.5, color: SOFT.muted, fontFamily: FONTS.regular, fontWeight: '500' },
+  radio:        { width: 22, height: 22, borderRadius: 11, borderWidth: 2, borderColor: COLORS.border, justifyContent: 'center', alignItems: 'center' },
+  radioDot:     { width: 11, height: 11, borderRadius: 6 },
 
-  submitBtn:    { borderRadius: RADIUS.lg, height: 56, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', marginBottom: 6, ...SHADOW.button, shadowColor: T.primary , overflow: 'hidden' },
-  submitText:   { color: '#fff', fontSize: 16, fontFamily: 'Outfit_ExtraBold', fontWeight: '800' },
+  chipRow:  { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 10 },
+  chip:     { backgroundColor: SOFT.bg, borderRadius: RADIUS.full, paddingHorizontal: 11, paddingVertical: 6, maxWidth: '100%' },
+  chipText: { fontSize: 12, fontFamily: FONTS.semiBold, fontWeight: '600', color: COLORS.primary },
+
+  counter:           { fontSize: 12, color: SOFT.muted, fontFamily: FONTS.semiBold, fontWeight: '600', textAlign: 'right', marginTop: 6 },
+  notesInput:        { borderWidth: 1.5, borderColor: 'transparent', borderRadius: 16, padding: 14, fontSize: 14.5, color: COLORS.textPrimary, backgroundColor: SOFT.bg, minHeight: 96, fontFamily: FONTS.regular, fontWeight: '500' },
+  notesInputFocused: { borderColor: COLORS.primary },
+
+  submitBtn:         { borderRadius: RADIUS.full, height: 54, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', marginBottom: 6, backgroundColor: COLORS.primary, overflow: 'hidden', boxShadow: SOFT.raised },
+  submitBtnDisabled: { backgroundColor: SOFT.muted, opacity: 0.6 },
+  submitText:        { color: '#FFFFFF', fontSize: 16, fontFamily: FONTS.extraBold, fontWeight: '800' },
 }));

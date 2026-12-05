@@ -158,10 +158,9 @@ export default function RegisterScreen({ navigation }) {
       behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : 12}
     >
-      <StatusBar barStyle={dark ? 'light-content' : 'dark-content'} backgroundColor={dark ? SOFT.bg : '#FFFFFF'} />
+      <StatusBar barStyle={dark ? 'light-content' : 'dark-content'} backgroundColor={SOFT.bg} />
 
       {/* SUBTLE TOP GREEN ACCENT BAR */}
-      <View style={styles.topAccentBar} />
 
       <ScrollView
         ref={scrollRef}
@@ -186,9 +185,8 @@ export default function RegisterScreen({ navigation }) {
             <View onLayout={(e) => { fieldYMap.current.first_name = e.nativeEvent.layout.y; }}>
               <Field
                 ref={(r) => { inputs.current.first_name = r; }}
+                inside
                 label="First name"
-                icon="person-outline"
-                placeholder="e.g. Maria"
                 value={form.first_name}
                 onChangeText={set('first_name')}
                 autoCapitalize="words"
@@ -205,9 +203,8 @@ export default function RegisterScreen({ navigation }) {
             <View onLayout={(e) => { fieldYMap.current.last_name = e.nativeEvent.layout.y; }}>
               <Field
                 ref={(r) => { inputs.current.last_name = r; }}
+                inside
                 label="Last name"
-                icon="person-outline"
-                placeholder="e.g. Santos"
                 value={form.last_name}
                 onChangeText={set('last_name')}
                 autoCapitalize="words"
@@ -224,9 +221,8 @@ export default function RegisterScreen({ navigation }) {
             <View onLayout={(e) => { fieldYMap.current.username = e.nativeEvent.layout.y; }}>
               <Field
                 ref={(r) => { inputs.current.username = r; }}
+                inside
                 label="Username"
-                icon="at-outline"
-                placeholder="e.g. maria_santos"
                 value={form.username}
                 onChangeText={set('username')}
                 autoCapitalize="none"
@@ -244,16 +240,15 @@ export default function RegisterScreen({ navigation }) {
             <View onLayout={(e) => { fieldYMap.current.mobile = e.nativeEvent.layout.y; }}>
               <Field
                 ref={(r) => { inputs.current.mobile = r; }}
+                inside
                 label="Mobile number"
-                icon="call-outline"
-                placeholder="e.g. 09171234567"
                 value={form.mobile}
                 onChangeText={set('mobile')}
                 keyboardType="phone-pad"
                 maxLength={13}
                 returnKeyType="next"
                 blurOnSubmit={false}
-                hint="We'll text a link to confirm it"
+                hint="We'll text a 6-digit code to confirm it"
                 onFocus={(e) => scrollToField('mobile', e)}
                 onSubmitEditing={() => inputs.current.email?.focus()}
               />
@@ -263,9 +258,8 @@ export default function RegisterScreen({ navigation }) {
             <View onLayout={(e) => { fieldYMap.current.email = e.nativeEvent.layout.y; }}>
               <Field
                 ref={(r) => { inputs.current.email = r; }}
+                inside
                 label="Email"
-                icon="mail-outline"
-                placeholder="e.g. maria@gmail.com"
                 value={form.email}
                 onChangeText={set('email')}
                 keyboardType="email-address"
@@ -276,7 +270,7 @@ export default function RegisterScreen({ navigation }) {
                 maxLength={120}
                 returnKeyType="next"
                 blurOnSubmit={false}
-                hint="We'll email a link to confirm it"
+                hint="We'll email a 6-digit code to confirm it"
                 onFocus={(e) => scrollToField('email', e)}
                 onSubmitEditing={() => inputs.current.password?.focus()}
               />
@@ -287,44 +281,21 @@ export default function RegisterScreen({ navigation }) {
               style={styles.fieldGroup}
               onLayout={(e) => { fieldYMap.current.password = e.nativeEvent.layout.y; }}
             >
-              <Text style={styles.fieldLabel}>PASSWORD</Text>
-              <View style={[styles.pwdWrap, focusField === 'password' && styles.pwdWrapFocused]}>
-                <Icon
-                  name="lock-closed-outline"
-                  size={18}
-                  color={focusField === 'password' ? COLORS.primary : SOFT.muted}
-                  style={{ marginRight: 10 }}
-                />
-                <TextInput
-                  ref={(r) => { inputs.current.password = r; }}
-                  style={styles.pwdInput}
-                  placeholder="Min. 8 chars, A–Z, 0–9 & symbol"
-                  placeholderTextColor={SOFT.muted}
-                  value={form.password}
-                  onChangeText={set('password')}
-                  secureTextEntry={!showPw}
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  textContentType="newPassword"
-                  returnKeyType="next"
-                  blurOnSubmit={false}
-                  onFocus={(e) => scrollToField('password', e)}
-                  onBlur={() => setFocusField(null)}
-                  onSubmitEditing={() => inputs.current.confirm?.focus()}
-                />
-                <TouchableOpacity
-                  onPress={() => setShowPw((v) => !v)}
-                  hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-                  accessibilityRole="button"
-                  accessibilityLabel={showPw ? 'Hide password' : 'Show password'}
-                >
-                  <Icon
-                    name={showPw ? 'eye-outline' : 'eye-off-outline'}
-                    size={19}
-                    color={SOFT.muted}
-                  />
-                </TouchableOpacity>
-              </View>
+              <Field
+                ref={(r) => { inputs.current.password = r; }}
+                inside
+                secure
+                label="Password"
+                style={styles.pwdField}
+                value={form.password}
+                onChangeText={set('password')}
+                textContentType="newPassword"
+                returnKeyType="next"
+                blurOnSubmit={false}
+                onFocus={(e) => scrollToField('password', e)}
+                onBlur={() => setFocusField(null)}
+                onSubmitEditing={() => inputs.current.confirm?.focus()}
+              />
 
               {/* LIVE PASSWORD STRENGTH RULES */}
               {(focusField === 'password' || form.password.length > 0) && (
@@ -350,43 +321,20 @@ export default function RegisterScreen({ navigation }) {
               style={styles.fieldGroup}
               onLayout={(e) => { fieldYMap.current.confirm = e.nativeEvent.layout.y; }}
             >
-              <Text style={styles.fieldLabel}>CONFIRM PASSWORD</Text>
-              <View style={[styles.pwdWrap, focusField === 'confirm' && styles.pwdWrapFocused]}>
-                <Icon
-                  name="lock-closed-outline"
-                  size={18}
-                  color={focusField === 'confirm' ? COLORS.primary : SOFT.muted}
-                  style={{ marginRight: 10 }}
-                />
-                <TextInput
-                  ref={(r) => { inputs.current.confirm = r; }}
-                  style={styles.pwdInput}
-                  placeholder="Type it again"
-                  placeholderTextColor={SOFT.muted}
-                  value={form.confirm}
-                  onChangeText={set('confirm')}
-                  secureTextEntry={!showConf}
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  textContentType="newPassword"
-                  returnKeyType="done"
-                  onFocus={(e) => scrollToField('confirm', e)}
-                  onBlur={() => setFocusField(null)}
-                  onSubmitEditing={handleRegister}
-                />
-                <TouchableOpacity
-                  onPress={() => setShowConf((v) => !v)}
-                  hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-                  accessibilityRole="button"
-                  accessibilityLabel={showConf ? 'Hide password' : 'Show password'}
-                >
-                  <Icon
-                    name={showConf ? 'eye-outline' : 'eye-off-outline'}
-                    size={19}
-                    color={SOFT.muted}
-                  />
-                </TouchableOpacity>
-              </View>
+              <Field
+                ref={(r) => { inputs.current.confirm = r; }}
+                inside
+                secure
+                label="Confirm password"
+                style={styles.pwdField}
+                value={form.confirm}
+                onChangeText={set('confirm')}
+                textContentType="newPassword"
+                returnKeyType="done"
+                onFocus={(e) => scrollToField('confirm', e)}
+                onBlur={() => setFocusField(null)}
+                onSubmitEditing={handleRegister}
+              />
               {form.confirm.length > 0 && (
                 <Text style={[styles.matchHint, form.confirm === form.password && pwStrong && { color: COLORS.success }]}>
                   {form.confirm === form.password ? 'Passwords match' : "Passwords don't match yet"}
@@ -429,8 +377,7 @@ export default function RegisterScreen({ navigation }) {
 }
 
 const styles = themed((dark) => ({
-  root:         { flex: 1, backgroundColor: dark ? SOFT.bg : '#FFFFFF' },
-  topAccentBar: { height: 4, backgroundColor: COLORS.primary, width: '100%' },
+  root:         { flex: 1, backgroundColor: SOFT.bg },
 
   scroll: { flexGrow: 1, paddingHorizontal: 20, paddingTop: 42, paddingBottom: 32 },
 
@@ -440,15 +387,7 @@ const styles = themed((dark) => ({
   tagline:     { fontSize: 13.5, fontFamily: FONTS.semiBold, fontWeight: '600', color: SOFT.muted },
 
   // FORM CARD
-  card: {
-    backgroundColor: dark ? SOFT.card : '#FFFFFF',
-    borderRadius: 24,
-    padding: 22,
-    marginBottom: 16,
-    borderWidth: dark ? 0 : 1,
-    borderColor: '#E6ECE8',
-    boxShadow: SOFT.raised,
-  },
+  card: { marginBottom: 18 },
 
   cardTitle: {
     fontSize: 23,
@@ -462,6 +401,7 @@ const styles = themed((dark) => ({
 
   // PASSWORD INPUTS
   fieldGroup: { marginBottom: 16 },
+  pwdField:   { marginBottom: 0 },
   fieldLabel: {
     fontSize: 12,
     fontFamily: FONTS.semiBold,
@@ -494,12 +434,13 @@ const styles = themed((dark) => ({
 
   // PASSWORD RULES CHECKLIST
   rulesBox: {
-    marginTop: 9,
-    backgroundColor: dark ? SOFT.bg : '#F7FAF8',
-    borderRadius: 12,
-    paddingHorizontal: 12,
-    paddingVertical: 9,
-    gap: 5,
+    marginTop: 10,
+    backgroundColor: SOFT.card,
+    boxShadow: SOFT.raisedSm,
+    borderRadius: 16,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    gap: 6,
   },
   ruleRow: {
     flexDirection: 'row',
@@ -542,12 +483,7 @@ const styles = themed((dark) => ({
     justifyContent: 'center',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: dark ? SOFT.card : '#F7FAF8',
-    borderRadius: 18,
-    paddingVertical: 14,
-    paddingHorizontal: 18,
-    borderWidth: dark ? 0 : 1,
-    borderColor: '#E6ECE8',
+    paddingVertical: 10,
   },
   loginText: { fontSize: 14.5, fontFamily: FONTS.regular, fontWeight: '500', color: COLORS.textSecondary },
   loginLink: { fontSize: 14.5, fontFamily: FONTS.extraBold, fontWeight: '800', color: COLORS.primary },

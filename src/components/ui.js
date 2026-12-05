@@ -3,38 +3,48 @@ import { View, Text, TextInput, TouchableOpacity, ActivityIndicator } from 'reac
 import Icon from './Icon';
 import { GradientFill } from './Gradient';
 import { fieldFocused } from '../hooks/useKeyboardScroll';
-import { COLORS, RADIUS, FONTS, SHADOW, TYPE, themed } from '../theme';
+import { COLORS, RADIUS, FONTS, SHADOW, TYPE, SOFT, themed } from '../theme';
 
 /**
- * Text box with a label above it, an optional icon, and (for passwords)
- * a show / hide eye button.
- *   <Field label="Password" icon="lock-closed-outline" secure value={pw} onChangeText={setPw} />
+ * Soft text box (pressed into the page). The label sits inside the box as grey text and
+ * goes away once you type, so what you type stays full size. No icons. Passwords get a
+ * show / hide eye button.
+ *   <Field label="Password" secure value={pw} onChangeText={setPw} />
+ * inside={false} puts the label above the box instead (and shows the icon, if any).
  */
 export const Field = forwardRef(function Field(
-  { label, icon, secure, error, hint, style, inputStyle, right, ...input }, ref,
+  { label, icon, secure, error, hint, style, inputStyle, right, inside: insideProp = true, ...input }, ref,
 ) {
   const [focused, setFocused] = useState(false);
   const [show, setShow] = useState(false);
+  const inside = insideProp && !!label;
+
+  const box = (
+    <TextInput
+      ref={ref}
+      placeholderTextColor={COLORS.textMuted}
+      {...input}
+      placeholder={inside ? label : input.placeholder}
+      accessibilityLabel={input.accessibilityLabel || (inside ? label : undefined)}
+      style={[styles.input, inputStyle]}
+      secureTextEntry={!!secure && !show}
+      autoCapitalize={secure ? 'none' : input.autoCapitalize}
+      autoCorrect={secure ? false : input.autoCorrect}
+      onFocus={(e) => { setFocused(true); fieldFocused(); input.onFocus && input.onFocus(e); }}
+      onBlur={(e) => { setFocused(false); input.onBlur && input.onBlur(e); }}
+    />
+  );
+
   return (
     <View style={[styles.fieldGroup, style]}>
-      {!!label && <Text style={styles.label}>{label}</Text>}
+      {!inside && !!label && <Text style={styles.label}>{label}</Text>}
       <View style={[
         styles.inputWrap,
         focused && styles.inputFocused,
         !!error && styles.inputError,
       ]}>
-        {!!icon && <Icon name={icon} size={20} color={focused ? COLORS.accent : COLORS.textMuted} style={styles.leftIcon} />}
-        <TextInput
-          ref={ref}
-          placeholderTextColor={COLORS.textMuted}
-          {...input}
-          style={[styles.input, inputStyle]}
-          secureTextEntry={!!secure && !show}
-          autoCapitalize={secure ? 'none' : input.autoCapitalize}
-          autoCorrect={secure ? false : input.autoCorrect}
-          onFocus={(e) => { setFocused(true); fieldFocused(); input.onFocus && input.onFocus(e); }}
-          onBlur={(e) => { setFocused(false); input.onBlur && input.onBlur(e); }}
-        />
+        {!!icon && !inside && <Icon name={icon} size={20} color={focused ? COLORS.accent : COLORS.textMuted} style={styles.leftIcon} />}
+        {box}
         {secure && (
           <TouchableOpacity
             onPress={() => setShow((v) => !v)}
@@ -43,7 +53,7 @@ export const Field = forwardRef(function Field(
             accessibilityLabel={show ? 'Hide password' : 'Show password'}
             hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
           >
-            <Icon name={show ? 'eye-off-outline' : 'eye-outline'} size={21} color={COLORS.textSecondary} />
+            <Icon name={show ? 'eye-outline' : 'eye-off-outline'} size={21} color={COLORS.textSecondary} />
           </TouchableOpacity>
         )}
         {right}
@@ -113,10 +123,10 @@ const styles = themed(() => ({
   label:      { ...TYPE.label, color: COLORS.textSecondary, marginBottom: 8 },
   inputWrap: {
     flexDirection: 'row', alignItems: 'center',
-    minHeight: 56, borderRadius: RADIUS.md, borderWidth: 1.5,
-    borderColor: COLORS.border, backgroundColor: COLORS.inputBg, paddingHorizontal: 14,
+    minHeight: 56, borderRadius: 16, borderWidth: 1.5,
+    borderColor: 'transparent', backgroundColor: SOFT.bg, boxShadow: SOFT.inset, paddingHorizontal: 16,
   },
-  inputFocused: { borderColor: COLORS.primary, backgroundColor: COLORS.cardBg },
+  inputFocused: { borderColor: COLORS.primary },
   inputError:   { borderColor: COLORS.danger },
   leftIcon:     { marginRight: 10 },
   input: {
@@ -128,10 +138,10 @@ const styles = themed(() => ({
   hintError: { color: COLORS.danger, fontFamily: FONTS.semiBold, fontWeight: '600' },
 
   btn: {
-    minHeight: 56, borderRadius: RADIUS.md, paddingHorizontal: 20,
+    minHeight: 56, borderRadius: RADIUS.full, paddingHorizontal: 20,
     alignItems: 'center', justifyContent: 'center', overflow: 'hidden',
   },
-  btnSmall:     { minHeight: 44, borderRadius: RADIUS.sm, paddingHorizontal: 14 },
+  btnSmall:     { minHeight: 44, borderRadius: RADIUS.full, paddingHorizontal: 16 },
   btnOff:       { opacity: 0.5 },
   btnRow:       { flexDirection: 'row', alignItems: 'center', gap: 8 },
   btnText:      { fontSize: 16.5, fontFamily: FONTS.extraBold, fontWeight: '800', letterSpacing: 0.2 },

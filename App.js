@@ -6,7 +6,7 @@ import { NavigationContainer, DefaultTheme, DarkTheme } from '@react-navigation/
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import * as Font from 'expo-font';
 
-import { AuthProvider, useAuth, needsConfirm } from './src/context/AuthContext';
+import { AuthProvider, useAuth, needsConfirm, needsSetup } from './src/context/AuthContext';
 import { TutorialProvider } from './src/context/TutorialContext';
 import { ThemeProvider, useThemeMode, loadSavedTheme } from './src/context/ThemeContext';
 import { COLORS, ROLE, IS_DARK, themed } from './src/theme';
@@ -25,6 +25,7 @@ import ComplaintScreen  from './src/screens/passenger/ComplaintScreen';
 // ── Enforcer ──────────────────────────────────────────────────────────────────
 import EnforcerTabs from './src/navigation/EnforcerTabs';
 import ActionScreen from './src/screens/enforcer/ActionScreen';
+import SetupScreen  from './src/screens/enforcer/SetupScreen';
 
 const Stack = createNativeStackNavigator();
 
@@ -81,6 +82,15 @@ function RootNavigator() {
               name="Register"
               component={RegisterScreen}
               options={{ animation: 'slide_from_right', animationDuration: 250 }}
+            />
+          </>
+        ) : needsSetup(user) ? (
+          // ── Enforcer first sign-in: details, mobile + email, new password ───
+          <>
+            <Stack.Screen
+              name="Setup"
+              component={SetupScreen}
+              options={{ animation: 'fade', animationDuration: 300 }}
             />
           </>
         ) : needsConfirm(user) ? (

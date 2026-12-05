@@ -112,6 +112,39 @@ export const submitInterception = async (plate, action, notes) => {
   return res.data;
 };
 
+// ─── ENFORCER: ACCOUNT, FIRST SIGN-IN SETUP, SHIFT ────────────────────────────
+// A new enforcer gets only an ID and a default password from LTFRB. On the first sign-in
+// the app asks for their details, mobile and email (each confirmed with a code, through
+// confirmSend / confirmCode below) and a new password. needs_setup says what is left.
+export const fetchEnforcerMe = async () => {
+  const res = await api.get('/api/mobile/me');
+  return res.data;
+};
+
+// { first_name, last_name, agency: 'LTFRB' | 'RTA' | 'LTO' | 'PNP', badge, station }
+export const saveEnforcerDetails = async (details) => {
+  const res = await api.post('/api/mobile/profile', details);
+  return res.data;
+};
+
+// First sign-in: only new_password. Later (Profile): current_password too.
+export const setEnforcerPassword = async (new_password, current_password) => {
+  const res = await api.post('/api/mobile/password', current_password ? { new_password, current_password } : { new_password });
+  return res.data;
+};
+
+// 'On Duty' | 'On Break' | 'Off Duty' (LTFRB sees it on the website)
+export const setShiftStatus = async (status) => {
+  const res = await api.post('/api/mobile/shift', { status });
+  return res.data;
+};
+
+// View Violation Records (everyone's) and View Enforcement Actions (your own)
+export const fetchEnforcerRecords = async () => {
+  const res = await api.get('/api/mobile/records');
+  return res.data;
+};
+
 // ─── ENFORCER: PASSENGER REPORTS ──────────────────────────────────────────────
 // Violations passengers reported in the app. LTFRB marks them under review or resolved;
 // the passenger sees the status (and the note) in My Reports.
