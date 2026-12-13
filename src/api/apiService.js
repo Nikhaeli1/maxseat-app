@@ -161,6 +161,28 @@ export const fetchPassengerReports = async () => {
   return res.data;
 };
 
+// Proof photo before resolving a report: kind 'plate' (plate number) or 'vehicle' (the PUV).
+// Sent with fetch so React Native adds the multipart boundary itself.
+export const uploadReportPhoto = async (serial, kind, uri) => {
+  const form = new FormData();
+  form.append('kind', kind);
+  form.append('photo', { uri, name: `${kind}.jpg`, type: 'image/jpeg' });
+  const token = await readToken();
+  const res = await fetch(`${BASE_URL}/api/mobile/passenger-reports/${encodeURIComponent(serial)}/photo`, {
+    method: 'POST',
+    headers: token ? { Authorization: `Bearer ${token}`, Accept: 'application/json' } : { Accept: 'application/json' },
+    body: form,
+  });
+  let data = {};
+  try { data = await res.json(); } catch (_) {}
+  if (!res.ok || !data.success) {
+    const err = new Error(data.error || "Couldn't upload the photo. Please try again.");
+    err.status = res.status;
+    throw err;
+  }
+  return data;
+};
+
 export const setPassengerReportStatus = async (serial, status, note) => {
   const body = note === undefined ? { status } : { status, note };
   const res = await api.post(`/api/mobile/passenger-reports/${encodeURIComponent(serial)}/status`, body);

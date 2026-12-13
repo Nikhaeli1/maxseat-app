@@ -24,7 +24,8 @@
         "VIBRATE",
         "ACCESS_BACKGROUND_LOCATION",
         "FOREGROUND_SERVICE",
-        "FOREGROUND_SERVICE_LOCATION"
+        "FOREGROUND_SERVICE_LOCATION",
+        "CAMERA"
       ]
     },
     "ios": {
@@ -32,7 +33,8 @@
       "supportsTablet": false,
       "infoPlist": {
         "NSLocationWhenInUseUsageDescription": "MaxSeat uses your location to show you on the map and, for field officers on duty, to share where you are with the LTFRB.",
-        "NSLocationAlwaysAndWhenInUseUsageDescription": "While you are On Duty, MaxSeat keeps sharing your location with the LTFRB even when the app is in the background."
+        "NSLocationAlwaysAndWhenInUseUsageDescription": "While you are On Duty, MaxSeat keeps sharing your location with the LTFRB even when the app is in the background.",
+        "NSCameraUsageDescription": "MaxSeat uses the camera so field officers can take proof photos of the plate number and the PUV when they respond to a report."
       }
     },
     "plugins": [
@@ -44,6 +46,14 @@
           "isAndroidBackgroundLocationEnabled": true,
           "isAndroidForegroundServiceEnabled": true,
           "isIosBackgroundLocationEnabled": true
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "cameraPermission": "MaxSeat uses the camera so field officers can take proof photos of the plate number and the PUV when they respond to a report.",
+          "photosPermission": false,
+          "microphonePermission": false
         }
       ]
     ],

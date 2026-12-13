@@ -1,10 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   View, Text, FlatList, StatusBar, RefreshControl, TouchableOpacity,
-  Modal, TextInput, ActivityIndicator, KeyboardAvoidingView, Platform,
+  Modal, TextInput, ActivityIndicator, KeyboardAvoidingView, Platform, Image, ScrollView,
 } from 'react-native';
+import * as ImagePicker from 'expo-image-picker';
+import { manipulateAsync, SaveFormat } from 'expo-image-manipulator';
 import { useScrollToTop } from '@react-navigation/native';
-import { fetchPassengerReports, setPassengerReportStatus } from '../../api/apiService';
+import { fetchPassengerReports, setPassengerReportStatus, uploadReportPhoto } from '../../api/apiService';
 import { friendlyError } from '../../api/errors';
 import { showToast } from '../../components/Toast';
 import { useThemeMode } from '../../context/ThemeContext';
@@ -38,6 +40,12 @@ const PRESET_NOTES = [
   'Checked at checkpoint; normal load.',
 ];
 
+// Proof the officer responded: both photos are needed before a report can be resolved
+const PHOTO_KINDS = [
+  { kind: 'plate',   label: 'Plate number' },
+  { kind: 'vehicle', label: 'The PUV' },
+];
+
 const when = (iso) => (iso ? iso.replace('T', ' ').slice(0, 16) : '—');
 
 export default function PassengerReportsScreen() {
@@ -51,6 +59,40 @@ export default function PassengerReportsScreen() {
   const [saving,  setSaving]  = useState(null);
   const [resolve, setResolve] = useState(null);
   const [note,    setNote]    = useState('');
+  const [shots,   setShots]   = useState({});   // { plate: { uri, state: 'busy'|'done'|'error' }, vehicle: {...} }
+
+  const openResolve = (item) => {
+    const had = {};
+    (item.photos || []).forEach((ph) => { if (ph && ph.kind) had[ph.kind] = { uri: null, state: 'done' }; });
+    setShots(had);
+    setNote('');
+    setResolve(item);
+  };
+
+  const takePhoto = async (kind) => {
+    if (!resolve) return;
+    const serial = resolve.serial;
+    try {
+      const perm = await ImagePicker.requestCameraPermissionsAsync();
+      if (!perm.granted) {
+        showToast('Allow the camera for MaxSeat to take the proof photo.', { duration: 3600 });
+        return;
+      }
+      const shot = await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 0.8, allowsEditing: false, exif: false });
+      if (shot.canceled || !shot.assets || !shot.assets.length) return;
+      setShots((s) => ({ ...s, [kind]: { uri: shot.assets[0].uri, state: 'busy' } }));
+      // Smaller photo: uploads fast on mobile data and stays readable
+      const small = await manipulateAsync(shot.assets[0].uri, [{ resize: { width: 1280 } }], { compress: 0.6, format: SaveFormat.JPEG });
+      await uploadReportPhoto(serial, kind, small.uri);
+      setShots((s) => ({ ...s, [kind]: { uri: small.uri, state: 'done' } }));
+    } catch (err) {
+      setShots((s) => ({ ...s, [kind]: { ...(s[kind] || {}), state: 'error' } }));
+      showToast((err && err.message) || "Couldn't save the photo. Please try again.", { duration: 3600 });
+    }
+  };
+
+  const allPhotos  = PHOTO_KINDS.every((p) => shots[p.kind] && shots[p.kind].state === 'done');
+  const photosBusy = PHOTO_KINDS.some((p) => shots[p.kind] && shots[p.kind].state === 'busy');
 
   const scrollRef = useRef(null);
   useScrollToTop(scrollRef);
@@ -202,7 +244,7 @@ export default function PassengerReportsScreen() {
                 <TouchableOpacity
                   style={[styles.btn, styles.btnPrimary]}
                   activeOpacity={0.85}
-                  onPress={() => { setNote(''); setResolve(item); }}
+                  onPress={() => openResolve(item)}
                 >
                   <GradientFill name="button" />
                   <Icon name="checkmark" size={16} color="#FFFFFF" />
@@ -300,11 +342,43 @@ export default function PassengerReportsScreen() {
       {/* ── ENFORCER REMARKS MODAL ──────────────────────────────────────── */}
       <Modal visible={!!resolve} transparent animationType="fade" onRequestClose={() => setResolve(null)}>
         <KeyboardAvoidingView style={styles.modalBack} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
-          <View style={styles.modalCard}>
+          <ScrollView style={styles.modalScroll} contentContainerStyle={styles.modalCard} keyboardShouldPersistTaps="handled">
             <Text style={styles.modalTitle}>Resolve {resolve?.serial}</Text>
             <Text style={styles.modalSub}>
-              {resolve?.type_label} · {resolve?.plate}. Tap a quick remark or write details below—the passenger sees this in My Reports.
+              {resolve?.type_label} · {resolve?.plate}. Take the two proof photos, then add your remarks. The passenger sees your remarks in My Reports.
             </Text>
+
+            {/* PROOF PHOTOS (required) */}
+            <Text style={styles.photoHead}>Proof photos (required)</Text>
+            <Text style={styles.photoHint}>One of the plate number and one of the PUV, to show you responded. Only the LTFRB sees them.</Text>
+            <View style={styles.photoRow}>
+              {PHOTO_KINDS.map((p) => {
+                const s = shots[p.kind] || {};
+                const done = s.state === 'done';
+                return (
+                  <TouchableOpacity
+                    key={p.kind}
+                    style={[styles.photoTile, done && styles.photoTileDone, s.state === 'error' && styles.photoTileBad]}
+                    onPress={() => takePhoto(p.kind)}
+                    disabled={s.state === 'busy' || !!saving}
+                    activeOpacity={0.85}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Take a photo of the ${p.label.toLowerCase()}`}
+                  >
+                    <View style={styles.photoBox}>
+                      {s.uri
+                        ? <Image source={{ uri: s.uri }} style={styles.photoImg} />
+                        : <Icon name={done ? 'checkmark-circle' : 'camera-outline'} size={28} color={done ? COLORS.success : COLORS.primary} />}
+                      {s.state === 'busy' && <View style={styles.photoBusy}><ActivityIndicator color="#FFFFFF" /></View>}
+                    </View>
+                    <Text style={styles.photoLabel}>{p.label}</Text>
+                    <Text style={[styles.photoState, s.state === 'error' && { color: SEAT.over.text }]}>
+                      {s.state === 'busy' ? 'Uploading…' : done ? 'Saved · tap to retake' : s.state === 'error' ? 'Not saved · tap to retry' : 'Tap to take photo'}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
 
             <View style={styles.chipRow}>
               {PRESET_NOTES.map((preset) => (
@@ -334,13 +408,15 @@ export default function PassengerReportsScreen() {
               <TouchableOpacity style={[styles.btn, styles.btnOutline]} onPress={() => setResolve(null)} disabled={!!saving}>
                 <Text style={styles.btnOutlineText}>Cancel</Text>
               </TouchableOpacity>
-              <TouchableOpacity style={[styles.btn, styles.btnPrimary]} disabled={!!saving}
+              <TouchableOpacity style={[styles.btn, styles.btnPrimary, (!allPhotos || photosBusy) && styles.btnOff]}
+                                disabled={!!saving || !allPhotos || photosBusy}
+                                accessibilityState={{ disabled: !!saving || !allPhotos || photosBusy }}
                                 onPress={() => save(resolve, 'resolved', note.trim())}>
                 <GradientFill name="button" />
-                {saving ? <ActivityIndicator color="#FFFFFF" /> : <Text style={styles.btnPrimaryText}>Save Remarks</Text>}
+                {saving ? <ActivityIndicator color="#FFFFFF" /> : <Text style={styles.btnPrimaryText}>{allPhotos ? 'Save Remarks' : 'Take both photos'}</Text>}
               </TouchableOpacity>
             </View>
-          </View>
+          </ScrollView>
         </KeyboardAvoidingView>
       </Modal>
     </View>
@@ -411,7 +487,20 @@ const styles = themed(() => ({
   chipText: { fontSize: 12, fontFamily: FONTS.semiBold, fontWeight: '600', color: COLORS.primary },
 
   modalBack:    { flex: 1, backgroundColor: 'rgba(10,16,13,0.55)', justifyContent: 'center', padding: 20 },
-  modalCard:    { backgroundColor: SOFT.card, borderRadius: 24, padding: 22, boxShadow: SOFT.raised },
+  modalScroll:  { flexGrow: 0, maxHeight: '92%', borderRadius: 24, backgroundColor: SOFT.card, boxShadow: SOFT.raised },
+  modalCard:    { padding: 22 },
+  photoHead:    { fontSize: 14, fontFamily: FONTS.extraBold, fontWeight: '800', color: COLORS.textPrimary },
+  photoHint:    { fontSize: 12.5, lineHeight: 17, color: COLORS.textSecondary, marginTop: 2, marginBottom: 10 },
+  photoRow:     { flexDirection: 'row', gap: 10, marginBottom: 14 },
+  photoTile:    { flex: 1, borderRadius: 16, padding: 8, backgroundColor: SOFT.bg, borderWidth: 1.5, borderColor: 'transparent' },
+  photoTileDone:{ borderColor: COLORS.success },
+  photoTileBad: { borderColor: SEAT.over.to },
+  photoBox:     { height: 84, borderRadius: 12, overflow: 'hidden', backgroundColor: SOFT.card, alignItems: 'center', justifyContent: 'center' },
+  photoImg:     { width: '100%', height: '100%' },
+  photoBusy:    { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(10,16,13,0.45)', alignItems: 'center', justifyContent: 'center' },
+  photoLabel:   { fontSize: 13.5, fontFamily: FONTS.extraBold, fontWeight: '800', color: COLORS.textPrimary, marginTop: 7 },
+  photoState:   { fontSize: 11.5, fontFamily: FONTS.semiBold, fontWeight: '600', color: COLORS.textSecondary, marginTop: 1 },
+  btnOff:       { opacity: 0.5 },
   modalTitle:   { fontSize: 19, fontFamily: FONTS.extraBold, fontWeight: '900', color: COLORS.textPrimary },
   modalSub:     { fontSize: 13.5, color: COLORS.textSecondary, lineHeight: 20, marginTop: 6, marginBottom: 12 },
   noteInput:    { borderRadius: 16, padding: 14, minHeight: 88, fontSize: 14.5, color: COLORS.textPrimary, backgroundColor: SOFT.bg, fontFamily: FONTS.regular, fontWeight: '500' },
