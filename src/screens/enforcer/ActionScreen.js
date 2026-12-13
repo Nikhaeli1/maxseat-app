@@ -14,6 +14,8 @@ import BusSeats from '../../components/BusSeats';
 import StatusBadge from '../../components/StatusBadge';
 import { COLORS, RADIUS, FONTS, SOFT, STATUS, themed, byMode } from '../../theme';
 
+import { PhotoTiles, PHOTO_KINDS, takeProofPhoto } from '../../components/ProofPhotos';
+
 const MAX_NOTES = 1000;
 
 const ACTIONS = byMode(() => ([
@@ -38,6 +40,16 @@ export default function ActionScreen({ route, navigation }) {
   const [submitting,   setSubmitting]   = useState(false);
   const [notesFocus,   setNotesFocus]   = useState(false);
   const [showLiveView, setShowLiveView] = useState(false);
+  const [shots,        setShots]        = useState({});   // { plate: { uri, state }, vehicle: {...} }
+  const allPhotos = PHOTO_KINDS.every((p) => shots[p.kind] && shots[p.kind].state === 'done');
+  const takePhoto = async (kind) => {
+    try {
+      const uri = await takeProofPhoto();
+      if (uri) setShots((s) => ({ ...s, [kind]: { uri, state: 'done' } }));
+    } catch (_) {
+      Alert.alert("Couldn't take the photo", 'Please try again.');
+    }
+  };
   const sent = useRef(false);
 
   const isCritical = (order.violations || []).some(v => v.severity === 'critical');
@@ -45,7 +57,7 @@ export default function ActionScreen({ route, navigation }) {
   const tempOnly = (order.violations || []).length > 0 && (order.violations || []).every(v => v.type === 'THERMAL');
   const actions  = ACTIONS.map(a => a).filter(a => !(tempOnly && a.key === 'ticket'));
 
-  const dirty = !!action || notes.trim().length > 0;
+  const dirty = !!action || notes.trim().length > 0 || Object.keys(shots).length > 0;
   useEffect(() => {
     const unsub = navigation.addListener('beforeRemove', (e) => {
       if (!dirty || sent.current) return;
@@ -63,6 +75,10 @@ export default function ActionScreen({ route, navigation }) {
       Alert.alert('Required', 'Please select an enforcement action.');
       return;
     }
+    if (!allPhotos) {
+      Alert.alert('Photos needed', 'Take a photo of the plate number and of the PUV first, to show you responded.');
+      return;
+    }
     const selected = actions.find(a => a.key === action);
     Alert.alert(
       'Confirm Submission',
@@ -75,7 +91,8 @@ export default function ActionScreen({ route, navigation }) {
           onPress: async () => {
             setSubmitting(true);
             try {
-              const result = await submitInterception(order.plate, action, notes.trim());
+              const result = await submitInterception(order.plate, action, notes.trim(),
+                                                      { plate: shots.plate?.uri, vehicle: shots.vehicle?.uri });
               sent.current = true;
               Alert.alert(
                 'Report submitted',
@@ -224,6 +241,12 @@ export default function ActionScreen({ route, navigation }) {
 
         {/* ── ENFORCER REMARKS + QUICK CHIPS ──────────────────────────── */}
         <View style={styles.card}>
+          <Text style={styles.sectionLabel}>Proof photos (required)</Text>
+          <Text style={styles.sectionHint}>Press Take photo for the plate number and for the PUV, to show you responded.</Text>
+          <PhotoTiles shots={shots} onTake={takePhoto} disabled={submitting} />
+        </View>
+
+        <View style={styles.card}>
           <Text style={styles.sectionLabel}>Enforcer Remarks</Text>
           <View style={styles.chipRow}>
             {QUICK_REMARKS.map((preset) => (
@@ -255,15 +278,15 @@ export default function ActionScreen({ route, navigation }) {
 
         {/* ── SUBMIT ──────────────────────────────────────────────────── */}
         <TouchableOpacity
-          style={[styles.submitBtn, !action && styles.submitBtnDisabled]}
+          style={[styles.submitBtn, (!action || !allPhotos) && styles.submitBtnDisabled]}
           onPress={handleSubmit}
-          disabled={!action || submitting}
+          disabled={!action || !allPhotos || submitting}
           activeOpacity={0.85}
         >
-          {!!action && <GradientFill name="button" />}
+          {!!action && allPhotos && <GradientFill name="button" />}
           {submitting
             ? <ActivityIndicator color="#FFFFFF" />
-            : <Text style={styles.submitText}>Submit Interception Report</Text>
+            : <Text style={styles.submitText}>{allPhotos ? 'Submit Interception Report' : 'Take both photos first'}</Text>
           }
         </TouchableOpacity>
 

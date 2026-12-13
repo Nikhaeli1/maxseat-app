@@ -107,9 +107,29 @@ export const fetchDispatchOrders = async () => {
   return res.data;
 };
 
-export const submitInterception = async (plate, action, notes) => {
-  const res = await api.post('/api/mobile/intercept', { plate, action, notes });
-  return res.data;
+// photos: { plate: uri, vehicle: uri } - proof the officer responded (both needed).
+// Sent as a form with fetch so React Native adds the multipart boundary itself.
+export const submitInterception = async (plate, action, notes, photos = {}) => {
+  const form = new FormData();
+  form.append('plate', plate);
+  form.append('action', action);
+  form.append('notes', notes || '');
+  if (photos.plate)   form.append('plate_photo',   { uri: photos.plate,   name: 'plate.jpg',   type: 'image/jpeg' });
+  if (photos.vehicle) form.append('vehicle_photo', { uri: photos.vehicle, name: 'vehicle.jpg', type: 'image/jpeg' });
+  const token = await readToken();
+  const res = await fetch(`${BASE_URL}/api/mobile/intercept`, {
+    method: 'POST',
+    headers: token ? { Authorization: `Bearer ${token}`, Accept: 'application/json' } : { Accept: 'application/json' },
+    body: form,
+  });
+  let data = {};
+  try { data = await res.json(); } catch (_) {}
+  if (!res.ok || !data.success) {
+    const err = new Error(data.error || 'Submission failed. Please try again.');
+    err.status = res.status;
+    throw err;
+  }
+  return data;
 };
 
 // ─── ENFORCER: ACCOUNT, FIRST SIGN-IN SETUP, SHIFT ────────────────────────────

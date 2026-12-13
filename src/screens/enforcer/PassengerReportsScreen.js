@@ -3,8 +3,7 @@ import {
   View, Text, FlatList, StatusBar, RefreshControl, TouchableOpacity,
   Modal, TextInput, ActivityIndicator, KeyboardAvoidingView, Platform, Image, ScrollView,
 } from 'react-native';
-import * as ImagePicker from 'expo-image-picker';
-import { manipulateAsync, SaveFormat } from 'expo-image-manipulator';
+import { PhotoTiles, ProofThumbs, PHOTO_KINDS, takeProofPhoto } from '../../components/ProofPhotos';
 import { useScrollToTop } from '@react-navigation/native';
 import { fetchPassengerReports, setPassengerReportStatus, uploadReportPhoto } from '../../api/apiService';
 import { friendlyError } from '../../api/errors';
@@ -40,12 +39,6 @@ const PRESET_NOTES = [
   'Checked at checkpoint; normal load.',
 ];
 
-// Proof the officer responded: both photos are needed before a report can be resolved
-const PHOTO_KINDS = [
-  { kind: 'plate',   label: 'Plate number' },
-  { kind: 'vehicle', label: 'The PUV' },
-];
-
 const when = (iso) => (iso ? iso.replace('T', ' ').slice(0, 16) : '—');
 
 export default function PassengerReportsScreen() {
@@ -73,18 +66,11 @@ export default function PassengerReportsScreen() {
     if (!resolve) return;
     const serial = resolve.serial;
     try {
-      const perm = await ImagePicker.requestCameraPermissionsAsync();
-      if (!perm.granted) {
-        showToast('Allow the camera for MaxSeat to take the proof photo.', { duration: 3600 });
-        return;
-      }
-      const shot = await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 0.8, allowsEditing: false, exif: false });
-      if (shot.canceled || !shot.assets || !shot.assets.length) return;
-      setShots((s) => ({ ...s, [kind]: { uri: shot.assets[0].uri, state: 'busy' } }));
-      // Smaller photo: uploads fast on mobile data and stays readable
-      const small = await manipulateAsync(shot.assets[0].uri, [{ resize: { width: 1280 } }], { compress: 0.6, format: SaveFormat.JPEG });
-      await uploadReportPhoto(serial, kind, small.uri);
-      setShots((s) => ({ ...s, [kind]: { uri: small.uri, state: 'done' } }));
+      const uri = await takeProofPhoto();
+      if (!uri) return;
+      setShots((s) => ({ ...s, [kind]: { uri, state: 'busy' } }));
+      await uploadReportPhoto(serial, kind, uri);
+      setShots((s) => ({ ...s, [kind]: { uri, state: 'done' } }));
     } catch (err) {
       setShots((s) => ({ ...s, [kind]: { ...(s[kind] || {}), state: 'error' } }));
       showToast((err && err.message) || "Couldn't save the photo. Please try again.", { duration: 3600 });
@@ -198,6 +184,9 @@ export default function PassengerReportsScreen() {
             </View>
           </View>
         ) : null}
+
+        {/* PROOF PHOTOS ALREADY TAKEN */}
+        <ProofThumbs photos={item.photos} />
 
         {/* WHO SENT YOU */}
         {item.dispatch ? (
@@ -350,35 +339,9 @@ export default function PassengerReportsScreen() {
 
             {/* PROOF PHOTOS (required) */}
             <Text style={styles.photoHead}>Proof photos (required)</Text>
-            <Text style={styles.photoHint}>One of the plate number and one of the PUV, to show you responded. Only the LTFRB sees them.</Text>
-            <View style={styles.photoRow}>
-              {PHOTO_KINDS.map((p) => {
-                const s = shots[p.kind] || {};
-                const done = s.state === 'done';
-                return (
-                  <TouchableOpacity
-                    key={p.kind}
-                    style={[styles.photoTile, done && styles.photoTileDone, s.state === 'error' && styles.photoTileBad]}
-                    onPress={() => takePhoto(p.kind)}
-                    disabled={s.state === 'busy' || !!saving}
-                    activeOpacity={0.85}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Take a photo of the ${p.label.toLowerCase()}`}
-                  >
-                    <View style={styles.photoBox}>
-                      {s.uri
-                        ? <Image source={{ uri: s.uri }} style={styles.photoImg} />
-                        : <Icon name={done ? 'checkmark-circle' : 'camera-outline'} size={28} color={done ? COLORS.success : COLORS.primary} />}
-                      {s.state === 'busy' && <View style={styles.photoBusy}><ActivityIndicator color="#FFFFFF" /></View>}
-                    </View>
-                    <Text style={styles.photoLabel}>{p.label}</Text>
-                    <Text style={[styles.photoState, s.state === 'error' && { color: SEAT.over.text }]}>
-                      {s.state === 'busy' ? 'Uploading…' : done ? 'Saved · tap to retake' : s.state === 'error' ? 'Not saved · tap to retry' : 'Tap to take photo'}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
+            <Text style={styles.photoHint}>Press Take photo for the plate number and for the PUV, to show you responded. The LTFRB sees them.</Text>
+            <PhotoTiles shots={shots} onTake={takePhoto} disabled={!!saving} />
+            <View style={{ height: 14 }} />
 
             <View style={styles.chipRow}>
               {PRESET_NOTES.map((preset) => (
@@ -491,15 +454,6 @@ const styles = themed(() => ({
   modalCard:    { padding: 22 },
   photoHead:    { fontSize: 14, fontFamily: FONTS.extraBold, fontWeight: '800', color: COLORS.textPrimary },
   photoHint:    { fontSize: 12.5, lineHeight: 17, color: COLORS.textSecondary, marginTop: 2, marginBottom: 10 },
-  photoRow:     { flexDirection: 'row', gap: 10, marginBottom: 14 },
-  photoTile:    { flex: 1, borderRadius: 16, padding: 8, backgroundColor: SOFT.bg, borderWidth: 1.5, borderColor: 'transparent' },
-  photoTileDone:{ borderColor: COLORS.success },
-  photoTileBad: { borderColor: SEAT.over.to },
-  photoBox:     { height: 84, borderRadius: 12, overflow: 'hidden', backgroundColor: SOFT.card, alignItems: 'center', justifyContent: 'center' },
-  photoImg:     { width: '100%', height: '100%' },
-  photoBusy:    { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(10,16,13,0.45)', alignItems: 'center', justifyContent: 'center' },
-  photoLabel:   { fontSize: 13.5, fontFamily: FONTS.extraBold, fontWeight: '800', color: COLORS.textPrimary, marginTop: 7 },
-  photoState:   { fontSize: 11.5, fontFamily: FONTS.semiBold, fontWeight: '600', color: COLORS.textSecondary, marginTop: 1 },
   btnOff:       { opacity: 0.5 },
   modalTitle:   { fontSize: 19, fontFamily: FONTS.extraBold, fontWeight: '900', color: COLORS.textPrimary },
   modalSub:     { fontSize: 13.5, color: COLORS.textSecondary, lineHeight: 20, marginTop: 6, marginBottom: 12 },

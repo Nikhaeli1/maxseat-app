@@ -16,6 +16,7 @@ import AnimatedListItem from '../../components/AnimatedListItem';
 import PageHeader from '../../components/PageHeader';
 import Icon from '../../components/Icon';
 import { COLORS, FONTS, RADIUS, SOFT, STATUS, themed } from '../../theme';
+import { ProofThumbs } from '../../components/ProofPhotos';
 
 const ACTIONS = {
   warning:   { icon: 'warning-outline',       label: 'Warning',         short: 'Warnings' },
@@ -81,6 +82,7 @@ function RecordCard({ r, showOfficer }) {
       </View>
 
       {!!r.notes && <Text style={styles.notes} numberOfLines={3}>{r.notes}</Text>}
+      <ProofThumbs photos={r.photos} />
 
       <View style={styles.metaRow}>
         <Icon name="time-outline" size={14} color={SOFT.muted} />
