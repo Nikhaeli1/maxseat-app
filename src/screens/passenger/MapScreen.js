@@ -1,8 +1,9 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import { View, Text, StyleSheet, StatusBar, ActivityIndicator, TouchableOpacity } from 'react-native';
 import Svg, { Rect } from 'react-native-svg';
 import LeafletMap from '../../components/LeafletMap';
-import { useNavigation } from '@react-navigation/native';
+import { useNavigation, useIsFocused } from '@react-navigation/native';
+import useMyLocation from '../../hooks/useMyLocation';
 import { fetchAllPuvs } from '../../api/apiService';
 import Logo from '../../components/Logo';
 import ErrorBanner from '../../components/ErrorBanner';
@@ -13,11 +14,15 @@ import { loadState } from '../../utils/load';
 import { COLORS, ROLE, RADIUS, GRADIENT, SOFT, IS_DARK, themed } from '../../theme';
 
 const T = ROLE.passenger;
+const ME_COLOR = '#1E6FD9';   // "You" dot: blue, so it doesn't look like a jeep
 
 export default function MapScreen() {
   const navigation = useNavigation();
 
   const live    = useLiveData(fetchAllPuvs, { interval: 15000 });
+  // Your own live location while this tab is open (stays on your phone)
+  const me      = useMyLocation(useIsFocused());
+  const [focusMe, setFocusMe] = useState({ id: 'me', n: 0 });
   const puvs    = useMemo(() => live.data?.puvs || [], [live.data]);
   const loading = live.loading;
 
@@ -26,7 +31,11 @@ export default function MapScreen() {
 
   const overloaded = puvs.filter(p => p.overloaded).length;
 
-  const markers = useMemo(() => puvs.map(item => ({
+  const markers = useMemo(() => [...(me.coords ? [{
+    id: 'me', lat: me.coords.lat, lng: me.coords.lng, hasGps: true, color: ME_COLOR, radius: 9,
+    title: 'You are here',
+    lines: [me.coords.acc ? `Within about ${Math.round(me.coords.acc)} m` : 'Your location', 'Only you can see this'],
+  }] : []), ...puvs.map(item => ({
     id:     item.puv_id,
     lat:    item.lat,
     lng:    item.lng,
@@ -40,7 +49,7 @@ export default function MapScreen() {
       { text: `${item.temp}°C cabin`, tone: item.hot ? 'warn' : '' },
     ],
     cta:    'View details',
-  })), [puvs]);
+  }))], [puvs, me.coords]);
 
   return (
     <View style={styles.root}>
@@ -60,7 +69,7 @@ export default function MapScreen() {
         <View style={styles.headerBody}>
           <View style={{ flex: 1 }}>
             <Text style={styles.title}>Live map</Text>
-            <Text style={styles.sub}>Every jeep on the Bugo to Igpit route</Text>
+            <Text style={styles.sub}>Every jeep, and where you are</Text>
           </View>
 
           <TouchableOpacity
@@ -81,6 +90,7 @@ export default function MapScreen() {
       <View style={styles.legendCard}>
         <View style={styles.legendItems}>
           {[
+            { color: ME_COLOR,           label: 'You' },
             { color: COLORS.primary,     label: 'Seats free' },
             { color: '#DDF79A',          label: 'Nearly full' },
             { color: '#8FB52A',          label: 'Full' },
@@ -104,12 +114,35 @@ export default function MapScreen() {
         <LeafletMap
           style={styles.map}
           markers={markers}
-          showLocate
+          focus={focusMe}
           onMarkerPress={(id) => {
             const item = puvs.find(p => String(p.puv_id) === String(id));
             if (item) navigation.navigate('PuvDetail', { plate: item.plate, preview: item });
           }}
         />
+
+        {/* YOUR LOCATION */}
+        {me.coords ? (
+          <TouchableOpacity
+            style={[styles.meBtn, live.error && !loading && { bottom: 92 }]}
+            onPress={() => setFocusMe((f) => ({ id: 'me', n: f.n + 1 }))}
+            activeOpacity={0.85}
+            accessibilityRole="button"
+            accessibilityLabel="Show where I am"
+          >
+            <Icon name="navigate" size={20} color={ME_COLOR} />
+          </TouchableOpacity>
+        ) : (me.status === 'denied' || me.status === 'unavailable') && !loading ? (
+          <View style={[styles.meCard, live.error && { bottom: 92 }]}>
+            <Icon name="location-outline" size={18} color={COLORS.textSecondary} />
+            <Text style={styles.meText}>
+              {me.status === 'denied' ? 'Allow location to see where you are on the map.' : 'Turn on Location (GPS) to see where you are.'}
+            </Text>
+            <TouchableOpacity onPress={me.retry} style={styles.meRetry} activeOpacity={0.85} accessibilityRole="button">
+              <Text style={styles.meRetryText}>{me.status === 'denied' ? 'Allow' : 'Try again'}</Text>
+            </TouchableOpacity>
+          </View>
+        ) : null}
 
         {live.error && !loading && (
           <View style={styles.bannerWrap} pointerEvents="box-none">
@@ -150,5 +183,10 @@ const styles = themed(() => ({
 
   loadingOverlay: { ...StyleSheet.absoluteFillObject, backgroundColor: IS_DARK ? 'rgba(27,31,29,0.85)' : 'rgba(255,255,255,0.85)', justifyContent: 'center', alignItems: 'center', zIndex: 10 },
   bannerWrap:     { position: 'absolute', left: 12, right: 12, bottom: 16, zIndex: 11 },
+  meBtn:          { position: 'absolute', right: 14, bottom: 16, width: 48, height: 48, borderRadius: 24, backgroundColor: SOFT.card, justifyContent: 'center', alignItems: 'center', boxShadow: SOFT.raised, zIndex: 9 },
+  meCard:         { position: 'absolute', left: 12, right: 12, bottom: 16, flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: SOFT.card, borderRadius: RADIUS.lg, paddingHorizontal: 14, paddingVertical: 11, boxShadow: SOFT.raised, zIndex: 9 },
+  meText:         { flex: 1, fontSize: 13, lineHeight: 18, color: COLORS.textSecondary, fontFamily: 'Outfit_SemiBold', fontWeight: '600' },
+  meRetry:        { borderRadius: 12, paddingHorizontal: 12, paddingVertical: 8, backgroundColor: COLORS.primary },
+  meRetryText:    { color: '#FFFFFF', fontSize: 13, fontFamily: 'Outfit_ExtraBold', fontWeight: '800' },
   loadingText:    { color: COLORS.textSecondary, fontFamily: 'Outfit_SemiBold', fontWeight: '700', marginTop: 10 },
 }));

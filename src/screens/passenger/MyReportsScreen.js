@@ -146,6 +146,25 @@ export default function MyReportsScreen({ navigation }) {
             <Text style={styles.remarksText}>{remarks}</Text>
           </View>
         )}
+
+        {/* ACTIONS DONE (e.g. the cooperative reprimanded the driver) */}
+        {Array.isArray(item.actions_done) && item.actions_done.length > 0 && (
+          <View style={styles.actionsBox}>
+            <View style={styles.remarksHeader}>
+              <Icon name="checkmark-done-outline" size={15} color={T.primary} />
+              <Text style={styles.remarksLabel}>Actions done</Text>
+            </View>
+            {item.actions_done.map((a, i) => (
+              <View key={i} style={[styles.actionRow, i > 0 && styles.actionRowGap]}>
+                <Text style={styles.actionLabel}>{a.label}</Text>
+                {a.note ? <Text style={styles.actionNote}>{a.note}</Text> : null}
+                <Text style={styles.actionMeta}>
+                  {[a.org, a.at ? String(a.at).replace('T', ' ').slice(0, 16) : ''].filter(Boolean).join(' · ')}
+                </Text>
+              </View>
+            ))}
+          </View>
+        )}
       </View>
     );
   };
@@ -168,7 +187,7 @@ export default function MyReportsScreen({ navigation }) {
         </View>
 
         <Text style={styles.topTitle}>My reports</Text>
-        <Text style={styles.topSub}>Violations you reported, and remarks</Text>
+        <Text style={styles.topSub}>Violations you reported, and what was done</Text>
       </View>
 
       {/* SUMMARY CARD (TOTAL | WAITING | REVIEWED) */}
@@ -332,4 +351,10 @@ const styles = themed(() => ({
   remarksHeader:       { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 4 },
   remarksLabel:        { fontSize: 11.5, fontFamily: FONTS.extraBold, fontWeight: '800', color: T.primaryDark, textTransform: 'uppercase', letterSpacing: 0.4 },
   remarksText:         { fontSize: 13.5, fontFamily: FONTS.semiBold, fontWeight: '600', color: COLORS.textPrimary, lineHeight: 19 },
+  actionsBox:          { marginTop: 12, backgroundColor: SOFT.bg, borderRadius: 14, padding: 12, borderLeftWidth: 3, borderLeftColor: T.primary },
+  actionRow:           {},
+  actionRowGap:        { marginTop: 10, paddingTop: 10, borderTopWidth: 1, borderTopColor: COLORS.border },
+  actionLabel:         { fontSize: 14, fontFamily: FONTS.extraBold, fontWeight: '800', color: COLORS.textPrimary },
+  actionNote:          { fontSize: 13.5, fontFamily: FONTS.regular, color: COLORS.textPrimary, lineHeight: 19, marginTop: 2 },
+  actionMeta:          { fontSize: 12, fontFamily: FONTS.semiBold, fontWeight: '600', color: SOFT.muted, marginTop: 3 },
 }));

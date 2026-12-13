@@ -208,7 +208,15 @@ export function buildMapHtml({ baseUrl, cartoKey = '', interactive = true, showL
     window.addEventListener('resize', function () { map.invalidateSize(); });
     setTimeout(function () { map.invalidateSize(); }, 300);
 
-    window.MS = { setMarkers: setMarkers, fit: fit };
+    // Center on one marker (e.g. "You") and open its popup
+    function focus(id) {
+      var mk = layer[String(id)];
+      if (!mk) return;
+      map.setView(mk.getLatLng(), Math.max(map.getZoom(), 16));
+      mk.openPopup();
+    }
+
+    window.MS = { setMarkers: setMarkers, fit: fit, focus: focus };
     post({ type: 'ready' });
   }
 

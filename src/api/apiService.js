@@ -139,6 +139,13 @@ export const setShiftStatus = async (status) => {
   return res.data;
 };
 
+// Where the officer is, sent about every 30 s while On Duty (see utils/officerTracking.js).
+// The LTFRB sees it on the website's Field officers page. 409 = not On Duty.
+export const sendOfficerLocation = async ({ lat, lng, accuracy, background }) => {
+  const res = await api.post('/api/mobile/location', { lat, lng, accuracy, background: !!background });
+  return res.data;
+};
+
 // View Violation Records (everyone's) and View Enforcement Actions (your own)
 export const fetchEnforcerRecords = async () => {
   const res = await api.get('/api/mobile/records');
@@ -146,8 +153,9 @@ export const fetchEnforcerRecords = async () => {
 };
 
 // ─── ENFORCER: PASSENGER REPORTS ──────────────────────────────────────────────
-// Violations passengers reported in the app. LTFRB marks them under review or resolved;
-// the passenger sees the status (and the note) in My Reports.
+// Violations passengers reported in the app. An officer only gets a report after the LTFRB
+// sends them (or any officer) to it; report.dispatch has who sent it, when, and their note.
+// Marking it under review or resolved shows to the passenger in My Reports.
 export const fetchPassengerReports = async () => {
   const res = await api.get('/api/mobile/passenger-reports');
   return res.data;

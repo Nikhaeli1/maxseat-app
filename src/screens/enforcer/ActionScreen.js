@@ -41,6 +41,9 @@ export default function ActionScreen({ route, navigation }) {
   const sent = useRef(false);
 
   const isCritical = (order.violations || []).some(v => v.severity === 'critical');
+  // No fines for cabin temperature: when it's the only violation there's no citation ticket
+  const tempOnly = (order.violations || []).length > 0 && (order.violations || []).every(v => v.type === 'THERMAL');
+  const actions  = ACTIONS.map(a => a).filter(a => !(tempOnly && a.key === 'ticket'));
 
   const dirty = !!action || notes.trim().length > 0;
   useEffect(() => {
@@ -60,7 +63,7 @@ export default function ActionScreen({ route, navigation }) {
       Alert.alert('Required', 'Please select an enforcement action.');
       return;
     }
-    const selected = ACTIONS.find(a => a.key === action);
+    const selected = actions.find(a => a.key === action);
     Alert.alert(
       'Confirm Submission',
       `Submit interception report for ${order.plate}?\n\nAction: ${selected?.label}`,
@@ -190,8 +193,12 @@ export default function ActionScreen({ route, navigation }) {
         {/* ── PRIMARY TASK: ENFORCEMENT ACTION (ZERO SCROLL) ──────────── */}
         <View style={styles.card}>
           <Text style={styles.sectionLabel}>Enforcement Action</Text>
-          <Text style={styles.sectionHint}>Select the action taken against this unit.</Text>
-          {ACTIONS.map(a => {
+          <Text style={styles.sectionHint}>
+            {tempOnly
+              ? 'No fine for cabin temperature. You can warn the driver or flag the unit.'
+              : 'Select the action taken against this unit.'}
+          </Text>
+          {actions.map(a => {
             const selected = action === a.key;
             return (
               <TouchableOpacity

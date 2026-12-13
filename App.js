@@ -1,5 +1,6 @@
 import React, { useRef, useEffect, useState } from 'react';
 import { View, ActivityIndicator, StyleSheet, Animated } from 'react-native';
+import './src/utils/officerTracking';   // defines the field officer's background location task at start-up
 import RoleSwitchOverlay from './src/components/RoleSwitchOverlay';
 import { ToastHost } from './src/components/Toast';
 import { NavigationContainer, DefaultTheme, DarkTheme } from '@react-navigation/native';

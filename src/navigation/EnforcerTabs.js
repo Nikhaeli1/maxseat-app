@@ -5,7 +5,10 @@ import DispatchScreen         from '../screens/enforcer/DispatchScreen';
 import PassengerReportsScreen from '../screens/enforcer/PassengerReportsScreen';
 import RecordsScreen          from '../screens/enforcer/RecordsScreen';
 import EnforcerProfileScreen  from '../screens/enforcer/EnforcerProfileScreen';
-import { fetchPassengerReports } from '../api/apiService';
+import MyLocationScreen       from '../screens/enforcer/MyLocationScreen';
+import { fetchPassengerReports, fetchEnforcerMe } from '../api/apiService';
+import { useAuth } from '../context/AuthContext';
+import { useOfficerSharing } from '../utils/officerTracking';
 import useLiveData from '../hooks/useLiveData';
 import { publishNewReports, useNewReports } from '../hooks/reportBadge';
 import { COLORS, IS_DARK, SOFT, STATUS, themed } from '../theme';
@@ -41,6 +44,10 @@ const tabStyles = themed(() => ({
 }));
 
 export default function EnforcerTabs() {
+  // Share the officer's location with the LTFRB while they're On Duty
+  const { user, applyEnforcer } = useAuth();
+  useOfficerSharing(user?.shift_status, () => { fetchEnforcerMe().then(applyEnforcer).catch(() => {}); });
+
   // Number on the Reports tab: new passenger reports nobody has looked at yet
   const live  = useLiveData(fetchPassengerReports, { interval: 30000 });
   useEffect(() => { if (live.data?.counts) publishNewReports(live.data.counts.open); }, [live.data]);
@@ -83,6 +90,15 @@ export default function EnforcerTabs() {
           tabBarAccessibilityLabel: 'Passenger reports',
           tabBarIcon: ({ focused, color }) => <TabIcon icon="megaphone" focused={focused} color={color} />,
           tabBarBadge: fresh > 0 ? (fresh > 99 ? '99+' : fresh) : undefined,
+        }}
+      />
+      <Tab.Screen
+        name="MyLocation"
+        component={MyLocationScreen}
+        options={{
+          tabBarLabel: 'Location',
+          tabBarAccessibilityLabel: 'My location',
+          tabBarIcon: ({ focused, color }) => <TabIcon icon="navigate" focused={focused} color={color} />,
         }}
       />
       <Tab.Screen

@@ -21,17 +21,32 @@
       "permissions": [
         "ACCESS_COARSE_LOCATION",
         "ACCESS_FINE_LOCATION",
-        "VIBRATE"
+        "VIBRATE",
+        "ACCESS_BACKGROUND_LOCATION",
+        "FOREGROUND_SERVICE",
+        "FOREGROUND_SERVICE_LOCATION"
       ]
     },
     "ios": {
       "bundleIdentifier": "com.maxseat.app",
       "supportsTablet": false,
       "infoPlist": {
-        "NSLocationWhenInUseUsageDescription": "MaxSeat shows your location on the PUV map so you can find nearby vehicles."
+        "NSLocationWhenInUseUsageDescription": "MaxSeat uses your location to show you on the map and, for field officers on duty, to share where you are with the LTFRB.",
+        "NSLocationAlwaysAndWhenInUseUsageDescription": "While you are On Duty, MaxSeat keeps sharing your location with the LTFRB even when the app is in the background."
       }
     },
-    "plugins": [],
+    "plugins": [
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "MaxSeat uses your location to show you on the map and, for field officers on duty, to share where you are with the LTFRB.",
+          "locationAlwaysAndWhenInUsePermission": "While you are On Duty, MaxSeat keeps sharing your location with the LTFRB even when the app is in the background.",
+          "isAndroidBackgroundLocationEnabled": true,
+          "isAndroidForegroundServiceEnabled": true,
+          "isIosBackgroundLocationEnabled": true
+        }
+      ]
+    ],
     "extra": {
       "eas": {
         "projectId": "9b4b5687-311f-49b8-80ed-9411d1dfb185"

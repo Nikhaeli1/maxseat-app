@@ -6,6 +6,7 @@ import {
   loginPassenger, logoutPassenger, registerPassenger, setUnauthorizedHandler,
   confirmStatus, fetchEnforcerMe,
 } from '../api/apiService';
+import { stopTracking } from '../utils/officerTracking';
 
 const AuthContext = createContext(null);
 
@@ -191,7 +192,10 @@ export const AuthProvider = ({ children }) => {
   // ── Logout ────────────────────────────────────────────────────────────────
   const logout = async () => {
     const role = user?.role;
-    if (role === 'enforcer') await logoutEnforcer();
+    if (role === 'enforcer') {
+      await stopTracking();                 // no more location sharing once signed out
+      await logoutEnforcer();
+    }
     else await logoutPassenger();
     await AsyncStorage.removeItem(USER_KEY);
     setUser(null);

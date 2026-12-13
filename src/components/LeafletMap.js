@@ -15,6 +15,7 @@ import { showToast } from './Toast';
  *   • The map zooms to the vehicles on first load and when vehicles are added/removed.
  * onMarkerPress(id): called when the button inside a marker's popup (cta) is tapped.
  * interactive=false: fixed map (no pan/zoom), e.g. a small preview inside a scroll view.
+ * focus: { id, n } - center on that marker each time n changes (e.g. a "show me" button).
  */
 export default function LeafletMap({
   markers = [],
@@ -23,6 +24,7 @@ export default function LeafletMap({
   showLocate = false,
   center,
   zoom,
+  focus,
   style,
 }) {
   const ref = useRef(null);
@@ -44,6 +46,11 @@ export default function LeafletMap({
   }, [markers]);
 
   useEffect(() => { if (ready) push(); }, [ready, push]);
+
+  useEffect(() => {
+    if (!ready || !focus || !focus.n || !ref.current) return;
+    ref.current.injectJavaScript(`window.MS && window.MS.focus(${JSON.stringify(String(focus.id))}); true;`);
+  }, [ready, focus && focus.n]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   const onMessage = useCallback((e) => {
     let msg;

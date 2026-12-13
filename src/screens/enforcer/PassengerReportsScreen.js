@@ -143,6 +143,34 @@ export default function PassengerReportsScreen() {
           Ref {item.serial}{item.reporter ? ` · reported by ${item.reporter}` : ''}
         </Text>
 
+        {/* WHAT THE COOPERATIVE DID */}
+        {Array.isArray(item.actions_done) && item.actions_done.length > 0 ? (
+          <View style={styles.sentBox}>
+            <Icon name="checkmark-done-outline" size={15} color={COLORS.primary} />
+            <View style={{ flex: 1 }}>
+              {item.actions_done.map((a, i) => (
+                <Text key={i} style={styles.sentText}>
+                  {a.org || 'Cooperative'}: {a.label}{a.note ? ` · "${a.note}"` : ''}
+                </Text>
+              ))}
+            </View>
+          </View>
+        ) : null}
+
+        {/* WHO SENT YOU */}
+        {item.dispatch ? (
+          <View style={styles.sentBox}>
+            <Icon name="paper-plane-outline" size={15} color={COLORS.primary} />
+            <View style={{ flex: 1 }}>
+              <Text style={styles.sentText}>
+                Sent by {item.dispatch.by_name || 'LTFRB'} · {when(item.dispatch.at)}
+                {!item.dispatch.officer ? ' · to any officer on duty' : ''}
+              </Text>
+              {item.dispatch.note ? <Text style={styles.sentNote}>"{item.dispatch.note}"</Text> : null}
+            </View>
+          </View>
+        ) : null}
+
         {/* ENFORCER REMARKS */}
         {st !== 'open' && item.status_at ? (
           <View style={styles.remarksBox}>
@@ -206,7 +234,7 @@ export default function PassengerReportsScreen() {
   return (
     <View style={styles.root}>
       {/* ── HEADER ───────────────────────────────────────────────────────── */}
-      <PageHeader title="Passenger reports" sub="Submitted by commuters in MaxSeat" overlap />
+      <PageHeader title="Passenger reports" sub="Reports the LTFRB sent you to" overlap />
 
       {/* ── SUMMARY CARD: tap one to filter ──────────────────────────────── */}
       <View style={styles.summaryCard}>
@@ -255,12 +283,12 @@ export default function PassengerReportsScreen() {
                     <Icon name="megaphone-outline" size={28} color={COLORS.primary} />
                   </View>
                   <Text style={styles.emptyTitle}>
-                    {filter === 'open' ? 'No waiting reports' : 'Nothing here yet'}
+                    {filter === 'all' ? 'No reports for you yet' : filter === 'open' ? 'No waiting reports' : 'Nothing here yet'}
                   </Text>
                   <Text style={styles.emptySub}>
-                    {filter === 'open'
-                      ? 'When a passenger reports a PUV in the app, it appears here.'
-                      : 'No reports match this filter right now.'}
+                    {filter === 'reviewed'
+                      ? 'No reports match this filter right now.'
+                      : 'A passenger report shows up here once the LTFRB sends you to it.'}
                   </Text>
                 </View>
               </View>
@@ -358,6 +386,9 @@ const styles = themed(() => ({
   locText:  { flex: 1, fontSize: 13, color: SOFT.muted, fontFamily: FONTS.semiBold, fontWeight: '600' },
 
   descBox:  { marginTop: 8, borderRadius: 12, padding: 11, backgroundColor: SOFT.bg },
+  sentBox:  { flexDirection: 'row', alignItems: 'flex-start', gap: 8, marginTop: 10, borderRadius: 12, padding: 11, backgroundColor: SOFT.bg },
+  sentText: { fontSize: 13, lineHeight: 18, fontFamily: FONTS.semiBold, fontWeight: '600', color: COLORS.textPrimary },
+  sentNote: { fontSize: 13, lineHeight: 18, fontStyle: 'italic', color: COLORS.textPrimary, marginTop: 3 },
   descText: { fontSize: 13.5, fontStyle: 'italic', lineHeight: 19, color: COLORS.textPrimary },
   reporter: { fontSize: 12, color: SOFT.muted, fontFamily: FONTS.semiBold, fontWeight: '600', marginTop: 8 },
 
