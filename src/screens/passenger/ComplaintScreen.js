@@ -18,7 +18,7 @@ const MAX_DETAILS = 500;
 
 const COMPLAINT_TYPES = [
   { key: 'overload', label: 'Passenger Overloading',      icon: 'people-outline', desc: 'PUV is carrying more passengers than allowed.' },
-  { key: 'thermal',  label: 'Elevated Cabin Temperature', icon: 'thermometer-outline', desc: 'Cabin temperature is high or exceeds 37.5°C.' },
+  { key: 'thermal',  label: 'Elevated Cabin Temperature', icon: 'thermometer-outline', desc: 'Cabin temperature is high or exceeds 27°C.' },
   { key: 'other',    label: 'Other Violation',            icon: 'alert-circle-outline', desc: 'Describe the violation in the remarks section.' },
 ];
 

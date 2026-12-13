@@ -29,7 +29,7 @@ const ACTION_INK = {
 };
 const VIOLATION = {
   OVERLOAD: { icon: 'people-outline',      label: 'Overloaded' },
-  THERMAL:  { icon: 'thermometer-outline', label: 'Too hot' },
+  THERMAL:  { icon: 'thermometer-outline', label: 'Very warm' },
 };
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 

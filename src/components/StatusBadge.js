@@ -3,7 +3,7 @@ import { View, Text } from 'react-native';
 import { COLORS, RADIUS, STATUS, themed, byMode } from '../theme';
 import Icon from './Icon';
 
-// Same colors as the passenger app: overloaded = red, too hot = amber
+// Same colors as the passenger app: overloaded = red, very warm = amber
 const CONFIGS = byMode(() => ({
   critical: { bg: STATUS.over.to,           text: '#FFFFFF',            border: STATUS.over.to },
   warning:  { bg: 'rgba(245,184,61,0.16)',  text: STATUS.near.text,     border: 'rgba(245,184,61,0.35)' },
@@ -14,7 +14,7 @@ const CONFIGS = byMode(() => ({
 
 const LABELS = {
   OVERLOAD:  { variant: 'critical', icon: 'alert-circle',  text: 'Overloaded' },
-  THERMAL:   { variant: 'warning',  icon: 'thermometer',   text: 'Too hot'    },
+  THERMAL:   { variant: 'warning',  icon: 'thermometer',   text: 'Very warm'  },
   ticket:    { variant: 'info',     icon: 'document-text', text: 'Ticket'     },
   warning:   { variant: 'warning',  icon: 'warning',       text: 'Warning'    },
   apprehend: { variant: 'critical', icon: 'hand-left',     text: 'Hold'       },

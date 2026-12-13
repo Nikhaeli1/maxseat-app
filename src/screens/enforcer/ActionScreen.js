@@ -181,7 +181,7 @@ export default function ActionScreen({ route, navigation }) {
                 />
               </View>
               <View style={{ alignItems: 'center', paddingTop: 12 }}>
-                <BusSeats passengers={order.passengers} capacity={order.capacity} />
+                <BusSeats passengers={order.passengers} capacity={order.seated ?? order.capacity} standing={order.standing ?? 0} />
               </View>
             </View>
           )}

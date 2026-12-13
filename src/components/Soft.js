@@ -34,11 +34,13 @@ function useGlide(value, start, delay = 0, duration = 600) {
 }
 
 // fillFrom / fillDelay: start the fill at that percent and grow it in (used by the walkthrough)
-export function SoftSlider({ passengers = 0, capacity = 0, overloaded, compact = false, fillFrom, fillDelay = 0, style }) {
+// capacity = the passenger limit (seats + standing); seated = seats only, to count standing riders
+export function SoftSlider({ passengers = 0, capacity = 0, seated, overloaded, compact = false, fillFrom, fillDelay = 0, style }) {
   const st = seatStatus({ passengers, capacity, overloaded });
   const pct = capacity > 0 ? Math.min(100, (passengers / capacity) * 100) : 0;
   const width = useGlide(pct, fillFrom, fillDelay, fillFrom == null ? 600 : 1100).interpolate({ inputRange: [0, 100], outputRange: ['0%', '100%'] });
-  const standing = Math.max(0, passengers - capacity);
+  const seats = seated != null && Number(seated) > 0 ? Number(seated) : capacity;
+  const standing = Math.max(0, passengers - seats);
   const h = compact ? 10 : 12;
   const knob = compact ? 20 : 22;
 
@@ -108,7 +110,7 @@ export function TempTag({ temp, hot, style }) {
   return (
     <View style={[s.tempTag, style]}>
       <Icon name="thermometer" size={14} color={color} />
-      <Text style={[s.tempText, { color }]}>{temp}°C inside{hot ? ', too hot' : ''}</Text>
+      <Text style={[s.tempText, { color }]}>{temp}°C inside{hot ? ', very warm' : ''}</Text>
     </View>
   );
 }

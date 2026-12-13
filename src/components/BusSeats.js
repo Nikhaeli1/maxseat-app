@@ -36,8 +36,11 @@ function Seat({ x, y, bg, back, person }) {
   );
 }
 
-export default function BusSeats({ passengers = 0, capacity = 20, scale = 1, showCaption = true }) {
-  const cap = Math.max(8, Math.min(32, Math.round(capacity / 4) * 4));
+// capacity = number of seats; standing = how many may stand on top of that
+export default function BusSeats({ passengers = 0, capacity = 20, standing = 0, scale = 1, showCaption = true }) {
+  const seatsReal = Math.max(0, Number(capacity) || 0);
+  const allowed = Math.max(0, Number(standing) || 0);
+  const cap = Math.max(8, Math.min(32, Math.round(seatsReal / 4) * 4));   // seats drawn (rounded to full rows)
   const rows = cap / 4;
   const seated = Math.min(passengers, cap);
   const extra = Math.max(0, passengers - cap);
@@ -52,18 +55,22 @@ export default function BusSeats({ passengers = 0, capacity = 20, scale = 1, sho
   const doorSpots = [[113, 30], [86, 34]];
   const atDoor = Math.min(Math.max(0, extra - inAisle), doorSpots.length);
 
-  const free = Math.max(0, cap - passengers);
+  const free = Math.max(0, seatsReal - passengers);
+  const standingNow = Math.max(0, passengers - seatsReal);
+  const tooMany = Math.max(0, passengers - seatsReal - allowed);
+  const seatsText = allowed > 0 ? `${seatsReal} seats + ${allowed} standing` : `${seatsReal} seats`;
   let headline;
   let sub;
-  if (extra > 0) { headline = `${extra} too many`; sub = `${passengers} riders · ${cap} seats`; }
-  else if (free === 0) { headline = 'Full'; sub = 'No seats left. Wait for the next one'; }
+  if (tooMany > 0) { headline = `${tooMany} too many`; sub = `${passengers} riders · ${seatsText}`; }
+  else if (standingNow > 0) { headline = `${standingNow} standing`; sub = `${passengers} riders · ${seatsText}`; }
+  else if (free === 0) { headline = 'Full'; sub = allowed > 0 ? `Seats taken · ${allowed} may stand` : 'No seats left. Wait for the next one'; }
   else if (free <= 3) { headline = `${free} ${free === 1 ? 'seat' : 'seats'} left`; sub = 'Almost full'; }
-  else { headline = `${free} seats free`; sub = `${passengers} sakay · ${cap} seats`; }
+  else { headline = `${free} seats free`; sub = `${passengers} sakay · ${seatsText}`; }
 
   return (
     <View style={{ width: W * scale, alignItems: 'center' }}
       accessible accessibilityRole="image"
-      accessibilityLabel={`Seat map: ${passengers} riders, ${cap} seats${extra > 0 ? `, ${extra} standing` : ''}`}>
+      accessibilityLabel={`Seat map: ${passengers} riders, ${seatsReal} seats${standingNow > 0 ? `, ${standingNow} standing` : ''}${tooMany > 0 ? `, ${tooMany} too many` : ''}`}>
       <View style={{ width: W * scale, height: busH * scale }}>
         <View style={{ width: W, height: busH, transform: [{ translateX: -(W * (1 - scale)) / 2 }, { translateY: -(busH * (1 - scale)) / 2 }, { scale }] }}>
           {/* mirrors */}

@@ -1,6 +1,6 @@
 /**
  * ViolationCard - one flagged jeep on the Dispatch board. Same raised card as the
- * passenger jeep cards. Overloaded = red, too hot = amber, like the passenger app.
+ * passenger jeep cards. Overloaded = red, very warm = amber, like the passenger app.
  */
 import React from 'react';
 import { View, Text } from 'react-native';

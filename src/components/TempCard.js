@@ -5,7 +5,7 @@ import { COLORS, RADIUS , FONTS, IS_DARK, themed } from '../theme';
 export default function TempCard({ temp, hot }) {
   const color     = hot ? COLORS.warning   : COLORS.success;
   const bgColor   = hot ? COLORS.warningBg        : COLORS.hoverBg;
-  const label     = hot ? 'Too hot'        : 'Normal';
+  const label     = hot ? 'Very warm'      : 'Normal';
   const textColor = hot ? COLORS.danger        : COLORS.success;
 
   return (
@@ -24,7 +24,7 @@ export default function TempCard({ temp, hot }) {
               style={[
                 styles.thermoFill,
                 {
-                  height: `${Math.min(Math.max(((temp - 30) / 12) * 100, 0), 100)}%`,
+                  height: `${Math.min(Math.max(((temp - 20) / 25) * 100, 0), 100)}%`,
                   backgroundColor: color,
                 },
               ]}
@@ -35,7 +35,7 @@ export default function TempCard({ temp, hot }) {
       </View>
       {hot && (
         <Text style={[styles.warning, { color: IS_DARK ? COLORS.textPrimary : textColor }]}>
-          Cabin temperature is above the safe limit (37.5°C). Passengers may be at risk.
+          Cabin temperature is above the safe limit (27°C). Passengers may be at risk.
         </Text>
       )}
     </View>

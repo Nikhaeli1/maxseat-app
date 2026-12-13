@@ -1,7 +1,7 @@
 /**
  * How full a PUV is, as one of four states:
- *   'over' : more riders than seats (a violation)
- *   'full' : every seat taken, no room left
+ *   'over' : more riders than the limit (seats + standing allowance), a violation
+ *   'full' : at the limit, no room left
  *   'near' : 80% or more of the seats taken
  *   'free' : plenty of seats
  * Uses the real counts, so 22 of 22 is "Full" even when the percent rounds oddly.

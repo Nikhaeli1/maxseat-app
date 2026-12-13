@@ -249,7 +249,7 @@ export default function HomeScreen({ navigation }) {
           </View>
         </View>
 
-        <SoftSlider passengers={item.passengers} capacity={item.capacity} overloaded={item.overloaded} />
+        <SoftSlider passengers={item.passengers} capacity={item.capacity} seated={item.seated} overloaded={item.overloaded} />
         <TempTag temp={item.temp} hot={item.hot} style={{ marginTop: 14 }} />
       </PressableScale>
     );

@@ -14,7 +14,7 @@ import { RingGauge, seatStatus } from '../../components/Soft';
 import { COLORS, ROLE, RADIUS, FONTS, GRADIENT, SOFT, STATUS, themed } from '../../theme';
 
 const T = ROLE.passenger;
-const HOT_LIMIT = 37.5;
+const HOT_LIMIT = 27;
 const show = (v) => (v == null || v === '' ? '—' : String(v));
 
 export default function PuvDetailScreen({ route, navigation }) {
@@ -73,8 +73,12 @@ export default function PuvDetailScreen({ route, navigation }) {
   }
 
   const st       = seatStatus(puv);
-  const standing = Math.max(0, puv.passengers - puv.capacity);
-  const free     = Math.max(0, puv.capacity - puv.passengers);
+  // capacity = the passenger limit (seats + standing allowance)
+  const seats    = Number(puv.seated ?? puv.capacity) || 0;
+  const allowed  = Number(puv.standing ?? 0) || 0;
+  const overBy   = Math.max(0, puv.passengers - puv.capacity);
+  const standing = Math.max(0, puv.passengers - seats);
+  const free     = Math.max(0, seats - puv.passengers);
   const statusTag = st.key === 'free' ? 'Within limit' : st.label;
 
   const temp     = Number(puv.temp);
@@ -110,11 +114,14 @@ export default function PuvDetailScreen({ route, navigation }) {
                 <Text style={styles.factLabel}>seat{free !== 1 ? 's' : ''} free</Text>
               </View>
               <View>
-                <Text style={[styles.factNum, standing > 0 && { color: STATUS.over.text }]}>{standing}</Text>
-                <Text style={styles.factLabel}>standing</Text>
+                <Text style={[styles.factNum, overBy > 0 && { color: STATUS.over.text }]}>{standing}</Text>
+                <Text style={styles.factLabel}>standing{allowed > 0 ? ` (up to ${allowed})` : ''}</Text>
               </View>
             </View>
           </View>
+          <Text style={styles.limitNote}>
+            Limit: {puv.capacity} passengers{allowed > 0 ? ` (${seats} seated + ${allowed} standing)` : ''}
+          </Text>
         </View>
 
         {/* TEMPERATURE */}
@@ -123,7 +130,7 @@ export default function PuvDetailScreen({ route, navigation }) {
             <Text style={styles.cardLabel}>Cabin temperature</Text>
             <Text style={styles.tempValue}>{hasTemp ? `${puv.temp}°C` : '—'}</Text>
             <Text style={styles.tempNote}>
-              <Text style={{ color: tempCol.text, fontFamily: FONTS.extraBold, fontWeight: '800' }}>{puv.hot ? 'Too hot' : 'Normal'}</Text>
+              <Text style={{ color: tempCol.text, fontFamily: FONTS.extraBold, fontWeight: '800' }}>{puv.hot ? 'Very warm' : 'Normal'}</Text>
               <Text style={{ color: SOFT.muted }}> · limit {HOT_LIMIT}°C</Text>
             </Text>
           </View>
@@ -204,6 +211,7 @@ const styles = themed(() => ({
   statusTagText: { color: '#FFFFFF', fontSize: 13, fontFamily: FONTS.extraBold, fontWeight: '800' },
   factNum:       { fontSize: 24, lineHeight: 28, fontFamily: FONTS.extraBold, fontWeight: '800', color: COLORS.textPrimary },
   factLabel:     { fontSize: 12.5, fontFamily: FONTS.regular, color: SOFT.muted },
+  limitNote:     { fontSize: 13, fontFamily: FONTS.regular, color: SOFT.muted, marginTop: 14 },
 
   tempCard:  { flexDirection: 'row', alignItems: 'center', gap: 16 },
   tempValue: { fontSize: 38, lineHeight: 44, fontFamily: FONTS.extraBold, fontWeight: '800', color: COLORS.textPrimary, marginTop: 4 },
