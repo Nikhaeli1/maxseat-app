@@ -203,8 +203,11 @@ export const uploadReportPhoto = async (serial, kind, uri) => {
   return data;
 };
 
-export const setPassengerReportStatus = async (serial, status, note) => {
+// action (when resolving): 'warning' | 'ticket' | 'apprehend' | 'none'. A warning, ticket or hold
+// is also saved as an enforcement action, so it shows in Records (My actions).
+export const setPassengerReportStatus = async (serial, status, note, action) => {
   const body = note === undefined ? { status } : { status, note };
+  if (action) body.action = action;
   const res = await api.post(`/api/mobile/passenger-reports/${encodeURIComponent(serial)}/status`, body);
   return res.data;
 };

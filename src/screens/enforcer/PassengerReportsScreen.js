@@ -39,6 +39,15 @@ const PRESET_NOTES = [
   'Checked at checkpoint; normal load.',
 ];
 
+// What the officer did. A warning, ticket or hold is also saved in Records (My actions).
+// No ticket for a report about cabin temperature only (no fines for temperature).
+const OUTCOMES = [
+  { key: 'warning',   label: 'Warning',            icon: 'warning-outline' },
+  { key: 'ticket',    label: 'Citation ticket',    icon: 'document-text-outline' },
+  { key: 'apprehend', label: 'Hold / flag',        icon: 'hand-left-outline' },
+  { key: 'none',      label: 'No violation found', icon: 'checkmark-circle-outline' },
+];
+
 const when = (iso) => (iso ? iso.replace('T', ' ').slice(0, 16) : '—');
 
 export default function PassengerReportsScreen() {
@@ -52,6 +61,7 @@ export default function PassengerReportsScreen() {
   const [saving,  setSaving]  = useState(null);
   const [resolve, setResolve] = useState(null);
   const [note,    setNote]    = useState('');
+  const [outcome, setOutcome] = useState('');
   const [shots,   setShots]   = useState({});   // { plate: { uri, state: 'busy'|'done'|'error' }, vehicle: {...} }
 
   const openResolve = (item) => {
@@ -59,6 +69,7 @@ export default function PassengerReportsScreen() {
     (item.photos || []).forEach((ph) => { if (ph && ph.kind) had[ph.kind] = { uri: null, state: 'done' }; });
     setShots(had);
     setNote('');
+    setOutcome('');
     setResolve(item);
   };
 
@@ -91,19 +102,24 @@ export default function PassengerReportsScreen() {
     return reports.filter(r => r.status === 'reviewed' || r.status === 'resolved');
   }, [reports, filter]);
 
-  const save = async (report, status, withNote) => {
+  const save = async (report, status, withNote, action) => {
     setSaving(report.serial);
     try {
-      await setPassengerReportStatus(report.serial, status, withNote);
+      const res = await setPassengerReportStatus(report.serial, status, withNote, action);
+      const filed = res && res.citation
+        ? ` ${res.action_label} ${res.citation} is in your Records.${res.no_fine_reason ? ' No fine: cabin temperature only.' : ''}`
+        : '';
       showToast(
         status === 'resolved'
-          ? `${report.serial} resolved. Passenger can see your remarks.`
+          ? `${report.serial} resolved.${filed || ' Passenger can see your remarks.'}`
           : status === 'reviewed'
           ? `${report.serial} marked in review.`
           : `${report.serial} reopened.`,
+        filed ? { duration: 4200 } : undefined,
       );
       setResolve(null);
       setNote('');
+      setOutcome('');
       live.reload();
     } catch (err) {
       showToast(friendlyError(err, "Couldn't save. Please try again."), { duration: 3600 });
@@ -209,6 +225,11 @@ export default function PassengerReportsScreen() {
             <Text style={styles.remarksText}>
               {item.note || 'Reviewed by enforcement officer.'}
             </Text>
+            {item.enforcement && item.enforcement.action_label ? (
+              <Text style={styles.remarksAction}>
+                Action: {item.enforcement.action_label}{item.enforcement.serial ? ` · ${item.enforcement.serial}` : ''}
+              </Text>
+            ) : null}
             <Text style={styles.remarksMeta}>Updated {when(item.status_at)}</Text>
           </View>
         ) : null}
@@ -343,6 +364,33 @@ export default function PassengerReportsScreen() {
             <PhotoTiles shots={shots} onTake={takePhoto} disabled={!!saving} />
             <View style={{ height: 14 }} />
 
+            {/* WHAT THE OFFICER DID (required) */}
+            <Text style={styles.photoHead}>What did you do? (required)</Text>
+            <Text style={styles.photoHint}>A warning, ticket or hold is also saved in your Records, under My actions.</Text>
+            <View style={styles.outcomeGrid}>
+              {OUTCOMES.filter((o) => !(resolve?.complaint === 'thermal' && o.key === 'ticket')).map((o) => {
+                const on = outcome === o.key;
+                return (
+                  <TouchableOpacity
+                    key={o.key}
+                    onPress={() => setOutcome(o.key)}
+                    style={[styles.outcome, on && styles.outcomeOn]}
+                    activeOpacity={0.8}
+                    accessibilityRole="radio"
+                    accessibilityState={{ selected: on }}
+                    disabled={!!saving}
+                  >
+                    <Icon name={o.icon} size={17} color={on ? COLORS.primary : SOFT.muted} />
+                    <Text style={[styles.outcomeText, on && styles.outcomeTextOn]} numberOfLines={1}>{o.label}</Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+            {resolve?.complaint === 'thermal' ? (
+              <Text style={styles.photoHint}>No ticket for cabin temperature only, so there is no fine.</Text>
+            ) : null}
+            <View style={{ height: 6 }} />
+
             <View style={styles.chipRow}>
               {PRESET_NOTES.map((preset) => (
                 <TouchableOpacity
@@ -371,12 +419,12 @@ export default function PassengerReportsScreen() {
               <TouchableOpacity style={[styles.btn, styles.btnOutline]} onPress={() => setResolve(null)} disabled={!!saving}>
                 <Text style={styles.btnOutlineText}>Cancel</Text>
               </TouchableOpacity>
-              <TouchableOpacity style={[styles.btn, styles.btnPrimary, (!allPhotos || photosBusy) && styles.btnOff]}
-                                disabled={!!saving || !allPhotos || photosBusy}
-                                accessibilityState={{ disabled: !!saving || !allPhotos || photosBusy }}
-                                onPress={() => save(resolve, 'resolved', note.trim())}>
+              <TouchableOpacity style={[styles.btn, styles.btnPrimary, (!allPhotos || photosBusy || !outcome) && styles.btnOff]}
+                                disabled={!!saving || !allPhotos || photosBusy || !outcome}
+                                accessibilityState={{ disabled: !!saving || !allPhotos || photosBusy || !outcome }}
+                                onPress={() => save(resolve, 'resolved', note.trim(), outcome)}>
                 <GradientFill name="button" />
-                {saving ? <ActivityIndicator color="#FFFFFF" /> : <Text style={styles.btnPrimaryText}>{allPhotos ? 'Save Remarks' : 'Take both photos'}</Text>}
+                {saving ? <ActivityIndicator color="#FFFFFF" /> : <Text style={styles.btnPrimaryText}>{!allPhotos ? 'Take both photos' : !outcome ? 'Pick what you did' : 'Save Remarks'}</Text>}
               </TouchableOpacity>
             </View>
           </ScrollView>
@@ -435,6 +483,7 @@ const styles = themed(() => ({
   remarksLabel: { fontSize: 11, fontFamily: FONTS.extraBold, fontWeight: '800', color: COLORS.primary, textTransform: 'uppercase', letterSpacing: 0.6, marginBottom: 4 },
   remarksText:  { fontSize: 13.5, lineHeight: 19, color: COLORS.textPrimary, fontFamily: FONTS.semiBold, fontWeight: '600' },
   remarksMeta:  { fontSize: 11.5, color: SOFT.muted, marginTop: 4 },
+  remarksAction:{ fontSize: 12.5, fontFamily: FONTS.semiBold, fontWeight: '700', color: COLORS.primary, marginTop: 6 },
 
   actions:        { flexDirection: 'row', justifyContent: 'flex-end', gap: 8, marginTop: 14 },
   btn:            { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, borderRadius: RADIUS.full, paddingHorizontal: 16, height: 42, overflow: 'hidden' },
@@ -455,6 +504,13 @@ const styles = themed(() => ({
   photoHead:    { fontSize: 14, fontFamily: FONTS.extraBold, fontWeight: '800', color: COLORS.textPrimary },
   photoHint:    { fontSize: 12.5, lineHeight: 17, color: COLORS.textSecondary, marginTop: 2, marginBottom: 10 },
   btnOff:       { opacity: 0.5 },
+
+  outcomeGrid:    { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 6 },
+  outcome:        { flexGrow: 1, flexBasis: '45%', flexDirection: 'row', alignItems: 'center', gap: 7, paddingHorizontal: 12, paddingVertical: 11,
+                    borderRadius: 14, backgroundColor: SOFT.bg, borderWidth: 1.5, borderColor: 'transparent' },
+  outcomeOn:      { borderColor: COLORS.primary, backgroundColor: COLORS.primary + '12' },
+  outcomeText:    { flexShrink: 1, fontSize: 13, fontFamily: FONTS.semiBold, fontWeight: '700', color: COLORS.textSecondary },
+  outcomeTextOn:  { color: COLORS.primary },
   modalTitle:   { fontSize: 19, fontFamily: FONTS.extraBold, fontWeight: '900', color: COLORS.textPrimary },
   modalSub:     { fontSize: 13.5, color: COLORS.textSecondary, lineHeight: 20, marginTop: 6, marginBottom: 12 },
   noteInput:    { borderRadius: 16, padding: 14, minHeight: 88, fontSize: 14.5, color: COLORS.textPrimary, backgroundColor: SOFT.bg, fontFamily: FONTS.regular, fontWeight: '500' },
