@@ -107,7 +107,7 @@ export default function PassengerReportsScreen() {
     try {
       const res = await setPassengerReportStatus(report.serial, status, withNote, action);
       const filed = res && res.citation
-        ? ` ${res.action_label} ${res.citation} is in your Records.${res.no_fine_reason ? ' No fine: cabin temperature only.' : ''}`
+        ? ` ${res.action_label} ${res.citation} is in your Records.${res.no_fine_reason ? ' No fine: cabin temperature only.' : ''}${res.penalty ? ` Fine ${res.fine}, ${res.penalty}.` : ''}`
         : '';
       showToast(
         status === 'resolved'

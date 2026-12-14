@@ -94,6 +94,12 @@ function RecordCard({ r, showOfficer }) {
           <Text style={styles.meta} numberOfLines={1}>{r.loc_name}</Text>
         </View>
       )}
+      {!!r.penalty && (
+        <View style={styles.metaRow}>
+          <Icon name="cash-outline" size={14} color={SOFT.muted} />
+          <Text style={styles.meta} numberOfLines={2}>Fine {r.fine} · {r.penalty}</Text>
+        </View>
+      )}
 
       <View style={styles.footRow}>
         <Text style={styles.foot} numberOfLines={1}>
