@@ -6,7 +6,13 @@ export function friendlyError(err, fallback = 'Something went wrong. Please try 
   if (err.code === 'ECONNABORTED' || /timeout/i.test(err.message || '')) {
     return 'The server is slow to answer. It may be waking up, so try again in a few seconds.';
   }
-  if (!err.response) return "Can't reach the server. Check your internet connection.";
+  if (!err.response) {
+    // Add the phone's own reason in brackets, so a real cause is not hidden behind "no internet"
+    const why = String(err.message || err.code || '').trim().slice(0, 120);
+    const tail = why ? ` (${why})` : '';
+    if (err.isAxiosError || /network/i.test(why)) return "Can't reach the server. Check your internet connection." + tail;
+    return fallback + tail;              // something failed on the phone before it was sent
+  }
   // The server answered, but without a reason we can show
   const status = err.response.status;
   if (status === 413) return 'The photos are too big to send. Please take them again.';
