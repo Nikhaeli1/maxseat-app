@@ -1,6 +1,7 @@
 import axios from 'axios';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as SecureStore from 'expo-secure-store';
+import { manipulateAsync, SaveFormat } from 'expo-image-manipulator';
 
 // ─── CONFIG ───────────────────────────────────────────────────────────────────
 // Server address (Vercel). To point the app somewhere else without editing code,
@@ -107,52 +108,35 @@ export const fetchDispatchOrders = async () => {
   return res.data;
 };
 
-// Sends a form (with photos) using fetch, so React Native adds the multipart boundary itself.
-// Errors get the same shape as axios errors (err.response = { status, data }), so the screens
-// show the server's own reason instead of "Can't reach the server".
+// ─── PROOF PHOTOS ─────────────────────────────────────────────────────────────
+// Photos go to the server as base64 text inside normal JSON requests. File forms (multipart)
+// failed on phones with "Network request failed". Each photo is made small first (1024 px wide),
+// so a request stays far below Vercel's 4.5 MB limit and sends quickly on mobile data.
 const UPLOAD_TIMEOUT_MS = 60000;   // photos on mobile data + the server waking up can take a while
-const postForm = async (path, form, fallback) => {
-  const token = await readToken();
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), UPLOAD_TIMEOUT_MS);
-  let res;
-  try {
-    res = await fetch(`${BASE_URL}${path}`, {
-      method: 'POST',
-      headers: token ? { Authorization: `Bearer ${token}`, Accept: 'application/json' } : { Accept: 'application/json' },
-      body: form,
-      signal: ctrl.signal,
-    });
-  } catch (e) {
-    if (ctrl.signal.aborted) {
-      const err = new Error('timeout');
-      err.code = 'ECONNABORTED';
-      throw err;
-    }
-    throw e;                             // no answer at all: really offline
-  } finally {
-    clearTimeout(timer);
-  }
-  let data = {};
-  try { data = await res.json(); } catch (_) {}
-  if (!res.ok || !data.success) {
-    const err = new Error(data.error || fallback);
-    err.status = res.status;
-    err.response = { status: res.status, data };
-    throw err;
-  }
-  return data;
+
+const photoBase64 = async (uri) => {
+  if (!uri) return '';
+  const out = await manipulateAsync(uri, [{ resize: { width: 1024 } }],
+                                    { compress: 0.55, format: SaveFormat.JPEG, base64: true });
+  return out.base64 || '';
+};
+
+// The server can answer "success: false" with a reason; treat it like an error with that reason.
+const okOrThrow = (res, fallback) => {
+  if (res.data && res.data.success) return res.data;
+  const err = new Error((res.data && res.data.error) || fallback);
+  err.status = res.status;
+  err.response = { status: res.status, data: res.data || {} };
+  throw err;
 };
 
 // photos: { plate: uri, vehicle: uri } - proof the officer responded (both needed).
 export const submitInterception = async (plate, action, notes, photos = {}) => {
-  const form = new FormData();
-  form.append('plate', plate);
-  form.append('action', action);
-  form.append('notes', notes || '');
-  if (photos.plate)   form.append('plate_photo',   { uri: photos.plate,   name: 'plate.jpg',   type: 'image/jpeg' });
-  if (photos.vehicle) form.append('vehicle_photo', { uri: photos.vehicle, name: 'vehicle.jpg', type: 'image/jpeg' });
-  return postForm('/api/mobile/intercept', form, 'Submission failed. Please try again.');
+  const [plate_photo, vehicle_photo] = await Promise.all([photoBase64(photos.plate), photoBase64(photos.vehicle)]);
+  const res = await api.post('/api/mobile/intercept',
+                             { plate, action, notes: notes || '', plate_photo, vehicle_photo },
+                             { timeout: UPLOAD_TIMEOUT_MS });
+  return okOrThrow(res, 'Submission failed. Please try again.');
 };
 
 // ─── ENFORCER: ACCOUNT, FIRST SIGN-IN SETUP, SHIFT ────────────────────────────
@@ -206,11 +190,10 @@ export const fetchPassengerReports = async () => {
 
 // Proof photo before resolving a report: kind 'plate' (plate number) or 'vehicle' (the PUV).
 export const uploadReportPhoto = async (serial, kind, uri) => {
-  const form = new FormData();
-  form.append('kind', kind);
-  form.append('photo', { uri, name: `${kind}.jpg`, type: 'image/jpeg' });
-  return postForm(`/api/mobile/passenger-reports/${encodeURIComponent(serial)}/photo`, form,
-                  "Couldn't upload the photo. Please try again.");
+  const photo = await photoBase64(uri);
+  const res = await api.post(`/api/mobile/passenger-reports/${encodeURIComponent(serial)}/photo`,
+                             { kind, photo }, { timeout: UPLOAD_TIMEOUT_MS });
+  return okOrThrow(res, "Couldn't upload the photo. Please try again.");
 };
 
 // action (when resolving): 'warning' | 'ticket' | 'apprehend' | 'none'. A warning, ticket or hold
