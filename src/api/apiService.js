@@ -107,8 +107,44 @@ export const fetchDispatchOrders = async () => {
   return res.data;
 };
 
+// Sends a form (with photos) using fetch, so React Native adds the multipart boundary itself.
+// Errors get the same shape as axios errors (err.response = { status, data }), so the screens
+// show the server's own reason instead of "Can't reach the server".
+const UPLOAD_TIMEOUT_MS = 60000;   // photos on mobile data + the server waking up can take a while
+const postForm = async (path, form, fallback) => {
+  const token = await readToken();
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), UPLOAD_TIMEOUT_MS);
+  let res;
+  try {
+    res = await fetch(`${BASE_URL}${path}`, {
+      method: 'POST',
+      headers: token ? { Authorization: `Bearer ${token}`, Accept: 'application/json' } : { Accept: 'application/json' },
+      body: form,
+      signal: ctrl.signal,
+    });
+  } catch (e) {
+    if (ctrl.signal.aborted) {
+      const err = new Error('timeout');
+      err.code = 'ECONNABORTED';
+      throw err;
+    }
+    throw e;                             // no answer at all: really offline
+  } finally {
+    clearTimeout(timer);
+  }
+  let data = {};
+  try { data = await res.json(); } catch (_) {}
+  if (!res.ok || !data.success) {
+    const err = new Error(data.error || fallback);
+    err.status = res.status;
+    err.response = { status: res.status, data };
+    throw err;
+  }
+  return data;
+};
+
 // photos: { plate: uri, vehicle: uri } - proof the officer responded (both needed).
-// Sent as a form with fetch so React Native adds the multipart boundary itself.
 export const submitInterception = async (plate, action, notes, photos = {}) => {
   const form = new FormData();
   form.append('plate', plate);
@@ -116,20 +152,7 @@ export const submitInterception = async (plate, action, notes, photos = {}) => {
   form.append('notes', notes || '');
   if (photos.plate)   form.append('plate_photo',   { uri: photos.plate,   name: 'plate.jpg',   type: 'image/jpeg' });
   if (photos.vehicle) form.append('vehicle_photo', { uri: photos.vehicle, name: 'vehicle.jpg', type: 'image/jpeg' });
-  const token = await readToken();
-  const res = await fetch(`${BASE_URL}/api/mobile/intercept`, {
-    method: 'POST',
-    headers: token ? { Authorization: `Bearer ${token}`, Accept: 'application/json' } : { Accept: 'application/json' },
-    body: form,
-  });
-  let data = {};
-  try { data = await res.json(); } catch (_) {}
-  if (!res.ok || !data.success) {
-    const err = new Error(data.error || 'Submission failed. Please try again.');
-    err.status = res.status;
-    throw err;
-  }
-  return data;
+  return postForm('/api/mobile/intercept', form, 'Submission failed. Please try again.');
 };
 
 // ─── ENFORCER: ACCOUNT, FIRST SIGN-IN SETUP, SHIFT ────────────────────────────
@@ -182,25 +205,12 @@ export const fetchPassengerReports = async () => {
 };
 
 // Proof photo before resolving a report: kind 'plate' (plate number) or 'vehicle' (the PUV).
-// Sent with fetch so React Native adds the multipart boundary itself.
 export const uploadReportPhoto = async (serial, kind, uri) => {
   const form = new FormData();
   form.append('kind', kind);
   form.append('photo', { uri, name: `${kind}.jpg`, type: 'image/jpeg' });
-  const token = await readToken();
-  const res = await fetch(`${BASE_URL}/api/mobile/passenger-reports/${encodeURIComponent(serial)}/photo`, {
-    method: 'POST',
-    headers: token ? { Authorization: `Bearer ${token}`, Accept: 'application/json' } : { Accept: 'application/json' },
-    body: form,
-  });
-  let data = {};
-  try { data = await res.json(); } catch (_) {}
-  if (!res.ok || !data.success) {
-    const err = new Error(data.error || "Couldn't upload the photo. Please try again.");
-    err.status = res.status;
-    throw err;
-  }
-  return data;
+  return postForm(`/api/mobile/passenger-reports/${encodeURIComponent(serial)}/photo`, form,
+                  "Couldn't upload the photo. Please try again.");
 };
 
 // action (when resolving): 'warning' | 'ticket' | 'apprehend' | 'none'. A warning, ticket or hold
